@@ -98,6 +98,42 @@ def _make_check_pe(payment_type, amount=1000.0, reference_no=None, party=None, c
 	return pe
 
 
+def _make_invoice_check_pe(reference_doctype, reference_name):
+	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+	if not frappe.db.exists("Bank", "ECOBANK"):
+		frappe.get_doc({"doctype": "Bank", "bank_name": "ECOBANK"}).insert(ignore_if_duplicate=True)
+
+	pe = get_payment_entry(reference_doctype, reference_name)
+	pe.mode_of_payment = "Check"
+	pe.reference_no = f"CHQ-{frappe.generate_hash(length=6)}"
+	pe.reference_date = today()
+	pe.check_bank = "ECOBANK"
+	pe.insert()
+	pe.submit()
+	return pe
+
+
+def _make_partial_invoice_check_pe(reference_doctype, reference_name, amount):
+	from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
+
+	if not frappe.db.exists("Bank", "ECOBANK"):
+		frappe.get_doc({"doctype": "Bank", "bank_name": "ECOBANK"}).insert(ignore_if_duplicate=True)
+
+	pe = get_payment_entry(reference_doctype, reference_name)
+	pe.mode_of_payment = "Check"
+	pe.reference_no = f"CHQ-{frappe.generate_hash(length=6)}"
+	pe.reference_date = today()
+	pe.check_bank = "ECOBANK"
+	pe.paid_amount = amount
+	pe.received_amount = amount
+	for ref in pe.references:
+		ref.allocated_amount = amount
+	pe.insert()
+	pe.submit()
+	return pe
+
+
 def _account_balance(account, voucher_no=None):
 	if not account or not frappe.db.exists("Account", account):
 		return 0.0
@@ -111,6 +147,119 @@ def _account_balance(account, voucher_no=None):
 		sql += " and voucher_no = %s"
 		params.append(voucher_no)
 	return flt(frappe.db.sql(sql, params)[0][0])
+
+
+def _schedule_snapshot(doc):
+	rows = tuple(
+		(
+			term.idx,
+			str(term.due_date),
+			flt(term.outstanding),
+			flt(term.paid_amount),
+			flt(term.discounted_amount),
+			flt(term.base_outstanding),
+			flt(term.base_paid_amount),
+		)
+		for term in doc.get("payment_schedule") or []
+	)
+	return flt(doc.outstanding_amount), rows
+
+
+def _check_bank():
+	if not frappe.db.exists("Bank", "ECOBANK"):
+		frappe.get_doc({"doctype": "Bank", "bank_name": "ECOBANK"}).insert(ignore_if_duplicate=True)
+	return "ECOBANK"
+
+
+def _check_expense_category():
+	name = "_Test Check Expense Category"
+	if frappe.db.exists("Expense Category", name):
+		return name
+	account = frappe.db.get_value(
+		"Account",
+		{"company": COMPANY, "root_type": "Expense", "is_group": 0},
+		"name",
+	)
+	frappe.get_doc(
+		{
+			"doctype": "Expense Category",
+			"category_name": name,
+			"expense_account": account,
+		}
+	).insert(ignore_permissions=True)
+	return name
+
+
+def _make_check_expense(amount=500.0):
+	mop = frappe.get_doc("Mode of Payment", "Check")
+	doc = frappe.new_doc("Expense")
+	doc.update(
+		{
+			"company": COMPANY,
+			"expense_date": today(),
+			"reference_date": today(),
+			"amount": amount,
+			"expense_description": "Check clear-then-return test",
+			"payee": "Test Payee",
+			"expense_category": _check_expense_category(),
+			"payment_type": "Direct Payment",
+			"mode_of_payment": "Check",
+			"paid_from": mop.clearing_account_outward,
+			"reference_no": f"CHQ-EXP-{frappe.generate_hash(length=6)}",
+			"check_bank": _check_bank(),
+		}
+	)
+	doc.insert()
+	doc.submit()
+	return doc
+
+
+def _make_check_commission_payout(amount=500.0):
+	from nbs_customization.tests.sales_doubles import make_test_sales_invoice
+
+	si = make_test_sales_invoice(posting_date=today(), rate=amount)
+	sales_person = "Test Check Sales Person"
+	if not frappe.db.exists("Sales Person", sales_person):
+		frappe.get_doc(
+			{
+				"doctype": "Sales Person",
+				"sales_person_name": sales_person,
+				"enabled": 1,
+			}
+		).insert(ignore_permissions=True)
+
+	sc = frappe.new_doc("Sales Commission")
+	sc.company = COMPANY
+	sc.customer = si.customer
+	sc.commission_date = today()
+	sc.append("commission_sales", {"sale": si.name, "commission_rate": 100})
+	sc.append(
+		"commission_recipients",
+		{"sales_person": sales_person, "allocated_amount": flt(si.grand_total)},
+	)
+	sc.insert(ignore_permissions=True)
+	sc.submit()
+
+	mop = frappe.get_doc("Mode of Payment", "Check")
+	cp = frappe.new_doc("Commission Payout")
+	cp.update(
+		{
+			"company": COMPANY,
+			"commission": sc.name,
+			"commission_recipient": sc.commission_recipients[0].name,
+			"payout_date": today(),
+			"amount_to_pay": flt(si.grand_total),
+			"expense_category": _check_expense_category(),
+			"mode_of_payment": "Check",
+			"paid_from": mop.clearing_account_outward,
+			"reference_no": f"CHQ-CP-{frappe.generate_hash(length=6)}",
+			"reference_date": today(),
+			"check_bank": _check_bank(),
+		}
+	)
+	cp.insert(ignore_permissions=True)
+	cp.submit()
+	return cp
 
 
 def _section_owners(meta):
@@ -261,6 +410,8 @@ class TestCheckClearing(IntegrationTestCase):
 		self.assertEqual(pe.docstatus, 2)
 		self.assertEqual(pe.check_returned, 1)
 		self.assertEqual(pe.check_cleared, 0)
+		self.assertFalse(pe.clearing_journal_entry)
+		self.assertFalse(pe.clearing_destination_account)
 		je = frappe.get_doc("Journal Entry", res["journal_entry"])
 		self.assertEqual(je.docstatus, 2)
 		self.assertEqual(
@@ -278,6 +429,133 @@ class TestCheckClearing(IntegrationTestCase):
 		self.assertEqual(pe.docstatus, 2)
 		self.assertEqual(pe.check_returned, 1)
 		self.assertEqual(pe.check_cleared, 0)
+
+	def test_receive_cheque_with_payment_terms_clear_then_return(self):
+		from nbs_customization.tests.sales_doubles import (
+			ensure_instalment_template,
+			make_test_sales_invoice,
+		)
+
+		si = make_test_sales_invoice(
+			posting_date=today(),
+			payment_terms_template=ensure_instalment_template(),
+		)
+		before = _schedule_snapshot(si)
+
+		pe = _make_invoice_check_pe("Sales Invoice", si.name)
+		self.assertEqual(pe.paid_to, frappe.get_doc("Mode of Payment", "Check").clearing_account_inward)
+
+		frappe.call(
+			"nbs_customization.controllers.payment_entry.mark_check_cleared",
+			name=pe.name,
+			destination_account="_Test Bank - _TC",
+		)
+		frappe.call(
+			"nbs_customization.controllers.payment_entry.mark_check_returned",
+			name=pe.name,
+		)
+
+		si.reload()
+		self.assertEqual(si.docstatus, 1)
+		self.assertEqual(si.outstanding_amount, before[0])
+		self.assertEqual(_schedule_snapshot(si), before)
+
+	def test_pay_cheque_against_pi_with_payment_terms_clear_then_return(self):
+		from nbs_customization.tests.sales_doubles import (
+			ensure_instalment_template,
+			make_test_purchase_invoice,
+		)
+
+		pi = make_test_purchase_invoice(payment_terms_template=ensure_instalment_template())
+		before = _schedule_snapshot(pi)
+
+		pe = _make_invoice_check_pe("Purchase Invoice", pi.name)
+		self.assertEqual(pe.paid_from, frappe.get_doc("Mode of Payment", "Check").clearing_account_outward)
+
+		frappe.call(
+			"nbs_customization.controllers.payment_entry.mark_check_cleared",
+			name=pe.name,
+			destination_account="_Test Bank - _TC",
+		)
+		frappe.call(
+			"nbs_customization.controllers.payment_entry.mark_check_returned",
+			name=pe.name,
+		)
+
+		pi.reload()
+		self.assertEqual(pi.docstatus, 1)
+		self.assertEqual(pi.outstanding_amount, before[0])
+		self.assertEqual(_schedule_snapshot(pi), before)
+
+	def test_returned_cheque_restores_only_its_allocation(self):
+		from nbs_customization.tests.sales_doubles import make_test_sales_invoice
+
+		si = make_test_sales_invoice(posting_date=today(), rate=2000)
+		first = _make_partial_invoice_check_pe("Sales Invoice", si.name, 1000)
+		second = _make_partial_invoice_check_pe("Sales Invoice", si.name, 1000)
+
+		si.reload()
+		self.assertEqual(flt(si.outstanding_amount), 0)
+
+		frappe.call(
+			"nbs_customization.controllers.payment_entry.mark_check_returned",
+			name=second.name,
+		)
+
+		si.reload()
+		self.assertEqual(flt(si.outstanding_amount), 1000)
+		first.reload()
+		self.assertEqual(first.docstatus, 1)
+
+	def test_expense_check_clear_then_return(self):
+		doc = _make_check_expense()
+		self.assertEqual(doc.docstatus, 1)
+		self.assertEqual(doc.paid_from, frappe.get_doc("Mode of Payment", "Check").clearing_account_outward)
+
+		cleared = frappe.call(
+			"nbs_customization.nbs_customization.doctype.expense.expense.mark_expense_check_cleared",
+			name=doc.name,
+			destination_account="_Test Bank - _TC",
+		)
+		doc.reload()
+		self.assertEqual(doc.check_cleared, 1)
+		self.assertEqual(doc.clearing_journal_entry, cleared["journal_entry"])
+
+		frappe.call(
+			"nbs_customization.nbs_customization.doctype.expense.expense.mark_expense_check_returned",
+			name=doc.name,
+		)
+		doc.reload()
+		self.assertEqual(doc.docstatus, 2)
+		self.assertEqual(doc.check_returned, 1)
+		self.assertEqual(doc.check_cleared, 0)
+		self.assertFalse(doc.clearing_journal_entry)
+		self.assertEqual(frappe.get_doc("Journal Entry", cleared["journal_entry"]).docstatus, 2)
+
+	def test_commission_payout_check_clear_then_return(self):
+		cp = _make_check_commission_payout()
+		self.assertEqual(cp.docstatus, 1)
+		self.assertEqual(cp.paid_from, frappe.get_doc("Mode of Payment", "Check").clearing_account_outward)
+
+		cleared = frappe.call(
+			"nbs_customization.nbs_customization.doctype.commission_payout.commission_payout.mark_commission_check_cleared",
+			name=cp.name,
+			destination_account="_Test Bank - _TC",
+		)
+		cp.reload()
+		self.assertEqual(cp.check_cleared, 1)
+		self.assertEqual(cp.clearing_journal_entry, cleared["journal_entry"])
+
+		frappe.call(
+			"nbs_customization.nbs_customization.doctype.commission_payout.commission_payout.mark_commission_check_returned",
+			name=cp.name,
+		)
+		cp.reload()
+		self.assertEqual(cp.docstatus, 2)
+		self.assertEqual(cp.check_returned, 1)
+		self.assertEqual(cp.check_cleared, 0)
+		self.assertFalse(cp.clearing_journal_entry)
+		self.assertEqual(frappe.get_doc("Journal Entry", cleared["journal_entry"]).docstatus, 2)
 
 	def test_candidates_and_bank_transaction_clear(self):
 		uniq = frappe.generate_hash(length=6)

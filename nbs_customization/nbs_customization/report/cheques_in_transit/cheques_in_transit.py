@@ -240,6 +240,21 @@ def _has_commission_check():
 		return False
 
 
+def _tables_with_check_returned():
+	"""Tables that already carry the `check_returned` column.
+
+	Query `information_schema` directly: `frappe.db.has_column` is cached in
+	Redis and can report a stale `True`/`False` on an un-migrated site.
+	"""
+	rows = frappe.db.sql(
+		"SELECT TABLE_NAME FROM information_schema.COLUMNS "
+		"WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'check_returned' "
+		"AND TABLE_NAME IN ('tabExpense', 'tabCommission Payout')",
+		as_dict=True,
+	)
+	return {r.TABLE_NAME for r in rows}
+
+
 def build_data(filters):
 	include_cleared = bool(filters.get("include_cleared"))
 	include_returned = bool(filters.get("include_returned"))
@@ -249,7 +264,20 @@ def build_data(filters):
 		return []
 
 	# Build GL query params
-	conditions = ["gle.is_cancelled = 0", "gle.company = %(company)s"]
+	# A returned cheque is cancelled, so its GL is also cancelled. Keep those
+	# rows when the caller asks for returned cheques; the status filter below
+	# still hides them otherwise. Only reference columns that exist so the
+	# legacy fallback below still works before Expense/Commission are migrated.
+	present = _tables_with_check_returned()
+	returned_sources = ["pe.check_returned"]
+	if "tabExpense" in present:
+		returned_sources.append("exp.check_returned")
+	if "tabCommission Payout" in present:
+		returned_sources.append("cp.check_returned")
+	conditions = [
+		f"(gle.is_cancelled = 0 or coalesce({', '.join(returned_sources)}, 0) = 1)",
+		"gle.company = %(company)s",
+	]
 	params = {"company": filters.company}
 
 	if filters.get("from_date"):

@@ -65,16 +65,11 @@ function maybe_add_receipt_button(frm) {
 }
 
 function add_check_clearing_buttons(frm) {
-	if (
-		frm.doc.docstatus !== 1 ||
-		!frm.doc.is_check ||
-		frm.doc.check_cleared ||
-		frm.doc.check_returned ||
-		frm.doc.clearing_journal_entry
-	)
-		return;
+	if (frm.doc.docstatus !== 1 || !frm.doc.is_check || frm.doc.check_returned) return;
 
-	frm.add_custom_button(__("Mark Check Cleared"), () => clearing_dialog(frm), __("Cheque"));
+	if (!frm.doc.check_cleared && !frm.doc.clearing_journal_entry) {
+		frm.add_custom_button(__("Mark Check Cleared"), () => clearing_dialog(frm), __("Cheque"));
+	}
 
 	frm.add_custom_button(
 		__("Mark Check Returned"),

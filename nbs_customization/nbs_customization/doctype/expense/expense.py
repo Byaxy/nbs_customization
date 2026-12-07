@@ -502,13 +502,13 @@ class Expense(Document):
 			get_payment_entry,
 		)
 
-		pe = get_payment_entry("Purchase Invoice", self.purchase_invoice)
+		pe = get_payment_entry("Purchase Invoice", self.purchase_invoice, bank_account=self.paid_from)
 		pe.posting_date = self.expense_date
 		pe.paid_from = self.paid_from
-		pe.paid_amount = self.amount
-		pe.received_amount = self.amount
-		pe.source_exchange_rate = 1
-		pe.target_exchange_rate = 1
+		if not pe.deductions:
+			# No early-payment discount: pay the amount recorded on the Expense.
+			pe.paid_amount = self.amount
+			pe.received_amount = self.amount
 		pe.mode_of_payment = self.mode_of_payment
 		pe.reference_no = self.reference_no
 		# For Check, require explicit reference_date (no silent fallback)
@@ -520,10 +520,12 @@ class Expense(Document):
 			f"| Payee: {self.payee or pi.supplier}"
 		)
 
-		# Set the allocated amount on the reference row
-		for ref in pe.references:
-			if ref.reference_name == self.purchase_invoice:
-				ref.allocated_amount = min(self.amount, ref.outstanding_amount)
+		# Set the allocated amount on the reference row. With an early-payment
+		# discount, keep core's discount-aware allocation.
+		if not pe.deductions:
+			for ref in pe.references:
+				if ref.reference_name == self.purchase_invoice:
+					ref.allocated_amount = min(self.amount, ref.outstanding_amount)
 
 		pe.insert(ignore_permissions=True)
 		pe.submit()

@@ -505,19 +505,16 @@ function toggle_reference_required(frm) {
 }
 
 function add_check_clearing_buttons(frm) {
-	if (
-		frm.doc.docstatus !== 1 ||
-		!frm.doc.is_check ||
-		frm.doc.check_cleared ||
-		frm.doc.check_returned ||
-		frm.doc.clearing_journal_entry
-	)
-		return;
-	frm.add_custom_button(
-		__("Mark Check Cleared"),
-		() => commission_clearing_dialog(frm),
-		__("Cheque")
-	);
+	if (frm.doc.docstatus !== 1 || !frm.doc.is_check || frm.doc.check_returned) return;
+
+	if (!frm.doc.check_cleared && !frm.doc.clearing_journal_entry) {
+		frm.add_custom_button(
+			__("Mark Check Cleared"),
+			() => commission_clearing_dialog(frm),
+			__("Cheque")
+		);
+	}
+
 	frm.add_custom_button(
 		__("Mark Check Returned"),
 		() => {

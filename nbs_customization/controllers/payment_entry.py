@@ -113,6 +113,7 @@ def mark_check_returned(name: str):
 			"check_clearing_date": None,
 			"check_cleared_source": None,
 			"clearing_destination_account": None,
+			"clearing_journal_entry": None,
 			"clearance_date": None,
 		},
 	)
