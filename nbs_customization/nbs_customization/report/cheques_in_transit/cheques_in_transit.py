@@ -255,6 +255,25 @@ def _tables_with_check_returned():
 	return {r.TABLE_NAME for r in rows}
 
 
+def _returned_sources(present):
+	"""Returned-cheque aliases available for the given migrated tables."""
+	sources = ["pe.check_returned"]
+	if "tabExpense" in present:
+		sources.append("exp.check_returned")
+	if "tabCommission Payout" in present:
+		sources.append("cp.check_returned")
+	return sources
+
+
+def _returned_gl_condition(sources):
+	"""Keep cancelled GL rows only for the sources this query actually joins."""
+	return f"(gle.is_cancelled = 0 or coalesce({', '.join(sources)}, 0) = 1)"
+
+
+def _where_clause(conditions, sources):
+	return " AND ".join([_returned_gl_condition(sources), *conditions])
+
+
 def build_data(filters):
 	include_cleared = bool(filters.get("include_cleared"))
 	include_returned = bool(filters.get("include_returned"))
@@ -266,18 +285,11 @@ def build_data(filters):
 	# Build GL query params
 	# A returned cheque is cancelled, so its GL is also cancelled. Keep those
 	# rows when the caller asks for returned cheques; the status filter below
-	# still hides them otherwise. Only reference columns that exist so the
-	# legacy fallback below still works before Expense/Commission are migrated.
+	# still hides them otherwise. The returned clause is added per query variant
+	# so a legacy fallback never references an alias it dropped.
 	present = _tables_with_check_returned()
-	returned_sources = ["pe.check_returned"]
-	if "tabExpense" in present:
-		returned_sources.append("exp.check_returned")
-	if "tabCommission Payout" in present:
-		returned_sources.append("cp.check_returned")
-	conditions = [
-		f"(gle.is_cancelled = 0 or coalesce({', '.join(returned_sources)}, 0) = 1)",
-		"gle.company = %(company)s",
-	]
+	returned_sources = _returned_sources(present)
+	conditions = ["gle.company = %(company)s"]
 	params = {"company": filters.company}
 
 	if filters.get("from_date"):
@@ -344,7 +356,7 @@ def build_data(filters):
 		LEFT JOIN (SELECT name, sales_person, 'Sales Person' AS party_type, reference_no, reference_date, check_bank, is_check, check_cleared, check_returned, check_clearing_date, check_return_date, clearance_date, check_cleared_source, clearing_destination_account, clearing_journal_entry, journal_entry FROM `tabCommission Payout`) cp_party ON cp_party.journal_entry = gle.voucher_no
 		WHERE {conditions}
 		ORDER BY gle.posting_date ASC, gle.voucher_no ASC
-	""".format(conditions=" AND ".join(conditions))
+	""".format(conditions=_where_clause(conditions, returned_sources))
 
 	# has_column guard: if Expense/Commission Payout missing cheque columns, the COALESCE will error (unknown column).
 	# Detect and fallback to simpler query without those columns.
@@ -355,11 +367,16 @@ def build_data(filters):
 		if "Unknown column" in msg and ("cp." in msg or "exp." in msg):
 			# Fallback without commission fields if not yet migrated
 			has_cp = False
+			fallback_sources = _returned_sources(present - {"tabCommission Payout"})
 			query_fallback = query
 			if not has_cp and "cp." in query:
 				# Replace cp coalesce with NULL and drop cp joins for this run
 				query_fallback = (
 					query.replace(
+						_returned_gl_condition(returned_sources),
+						_returned_gl_condition(fallback_sources),
+					)
+					.replace(
 						"COALESCE(pe.reference_no, exp.reference_no, cp.reference_no)",
 						"COALESCE(pe.reference_no, exp.reference_no)",
 					)
@@ -440,7 +457,7 @@ def build_data(filters):
 					LEFT JOIN `tabPayment Entry` pe ON pe.name = gle.voucher_no AND gle.voucher_type='Payment Entry'
 					WHERE {conditions}
 					ORDER BY gle.posting_date ASC, gle.voucher_no ASC
-					""".format(conditions=" AND ".join(conditions)),
+					""".format(conditions=_where_clause(conditions, ["pe.check_returned"])),
 					params,
 					as_dict=1,
 				)

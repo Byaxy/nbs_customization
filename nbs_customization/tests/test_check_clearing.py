@@ -214,6 +214,31 @@ def _make_check_expense(amount=500.0):
 	return doc
 
 
+def _make_check_expense_against_pi(pi_name, amount):
+	mop = frappe.get_doc("Mode of Payment", "Check")
+	doc = frappe.new_doc("Expense")
+	doc.update(
+		{
+			"company": COMPANY,
+			"expense_date": today(),
+			"reference_date": today(),
+			"amount": amount,
+			"expense_description": "Invoice-backed check clear-then-return test",
+			"payee": "Test Payee",
+			"expense_category": _check_expense_category(),
+			"payment_type": "Against Purchase Invoice",
+			"purchase_invoice": pi_name,
+			"mode_of_payment": "Check",
+			"paid_from": mop.clearing_account_outward,
+			"reference_no": f"CHQ-EXPPI-{frappe.generate_hash(length=6)}",
+			"check_bank": _check_bank(),
+		}
+	)
+	doc.insert()
+	doc.submit()
+	return doc
+
+
 def _make_check_commission_payout(amount=500.0):
 	from nbs_customization.tests.sales_doubles import make_test_sales_invoice
 
@@ -530,6 +555,33 @@ class TestCheckClearing(IntegrationTestCase):
 		self.assertEqual(doc.check_returned, 1)
 		self.assertEqual(doc.check_cleared, 0)
 		self.assertFalse(doc.clearing_journal_entry)
+		self.assertEqual(frappe.get_doc("Journal Entry", cleared["journal_entry"]).docstatus, 2)
+
+	def test_expense_against_pi_check_clear_then_return(self):
+		from nbs_customization.tests.sales_doubles import make_test_purchase_invoice
+
+		pi = make_test_purchase_invoice()
+		outstanding = flt(pi.outstanding_amount)
+		exp = _make_check_expense_against_pi(pi.name, outstanding)
+		pe = frappe.get_doc("Payment Entry", exp.payment_entry)
+
+		cleared = frappe.call(
+			"nbs_customization.nbs_customization.doctype.expense.expense.mark_expense_check_cleared",
+			name=exp.name,
+			destination_account="_Test Bank - _TC",
+		)
+		frappe.call(
+			"nbs_customization.nbs_customization.doctype.expense.expense.mark_expense_check_returned",
+			name=exp.name,
+		)
+		exp.reload()
+		pe.reload()
+		pi.reload()
+		self.assertEqual(exp.docstatus, 2)
+		self.assertEqual(exp.check_returned, 1)
+		self.assertEqual(exp.check_cleared, 0)
+		self.assertEqual(pe.docstatus, 2)
+		self.assertEqual(flt(pi.outstanding_amount), outstanding)
 		self.assertEqual(frappe.get_doc("Journal Entry", cleared["journal_entry"]).docstatus, 2)
 
 	def test_commission_payout_check_clear_then_return(self):

@@ -148,6 +148,7 @@ class IntegrationTestExpense(IntegrationTestCase):
 		doc = self._base_expense(
 			payment_type="Against Purchase Invoice",
 			purchase_invoice=pi.name,
+			amount=1000,
 			reference_no="DISCOUNT-001",
 		)
 		doc.insert()
@@ -162,6 +163,25 @@ class IntegrationTestExpense(IntegrationTestCase):
 		doc.cancel()
 		pi.reload()
 		self.assertEqual(flt(pi.outstanding_amount), 1000)
+
+	def test_against_pi_with_early_payment_discount_rejects_partial(self):
+		from nbs_customization.tests.sales_doubles import ensure_discount_template, make_test_purchase_invoice
+
+		frappe.db.set_value("Company", self.COMPANY, "default_discount_account", "Write Off - _TC")
+		pi = make_test_purchase_invoice(
+			rate=1000,
+			qty=1,
+			payment_terms_template=ensure_discount_template(),
+		)
+		doc = self._base_expense(
+			payment_type="Against Purchase Invoice",
+			purchase_invoice=pi.name,
+			amount=500,
+			reference_no="DISCOUNT-PARTIAL",
+		)
+		doc.insert()
+		with self.assertRaises(frappe.ValidationError):
+			doc.submit()
 
 	def test_against_pi_uses_selected_usd_bank_currency(self):
 		from nbs_customization.tests.sales_doubles import make_test_purchase_invoice

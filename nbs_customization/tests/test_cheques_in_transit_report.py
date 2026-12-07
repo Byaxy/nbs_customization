@@ -4,11 +4,16 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from nbs_customization.nbs_customization.report.cheques_in_transit.cheques_in_transit import execute
+from nbs_customization.nbs_customization.report.cheques_in_transit.cheques_in_transit import (
+	_returned_gl_condition,
+	_returned_sources,
+	execute,
+)
 from nbs_customization.tests.test_check_clearing import (
 	COMPANY,
 	_account_balance,
 	_ensure_test_setup,
+	_make_check_expense,
 	_make_check_pe,
 )
 
@@ -31,6 +36,47 @@ class TestChequesInTransitReport(IntegrationTestCase):
 			"nbs_customization.controllers.payment_entry.mark_check_returned",
 			name=pe.name,
 		)
+
+	def _clear_expense(self, exp):
+		return frappe.call(
+			"nbs_customization.nbs_customization.doctype.expense.expense.mark_expense_check_cleared",
+			name=exp.name,
+			destination_account="_Test Bank - _TC",
+		)
+
+	def _return_expense(self, exp):
+		return frappe.call(
+			"nbs_customization.nbs_customization.doctype.expense.expense.mark_expense_check_returned",
+			name=exp.name,
+		)
+
+	def test_returned_direct_expense_appears_when_requested(self):
+		exp = _make_check_expense()
+		self._clear_expense(exp)
+		self._return_expense(exp)
+
+		_columns, rows = execute({"company": COMPANY})
+		self.assertNotIn(exp.name, {row["name"] for row in rows})
+
+		_columns, rows = execute({"company": COMPANY, "include_returned": 1})
+		row = next(row for row in rows if row["name"] == exp.name)
+		self.assertEqual(row["status"], "Returned")
+
+	def test_returned_condition_matches_available_sources(self):
+		self.assertEqual(_returned_sources(set()), ["pe.check_returned"])
+		self.assertEqual(
+			_returned_sources({"tabExpense"}),
+			["pe.check_returned", "exp.check_returned"],
+		)
+		self.assertEqual(
+			_returned_sources({"tabExpense", "tabCommission Payout"}),
+			["pe.check_returned", "exp.check_returned", "cp.check_returned"],
+		)
+
+		condition = _returned_gl_condition(["pe.check_returned"])
+		self.assertIn("pe.check_returned", condition)
+		self.assertNotIn("exp.", condition)
+		self.assertNotIn("cp.", condition)
 
 	def test_open_cleared_returned_and_filters(self):
 		open_in = _make_check_pe("Receive", reference_no="OPEN-IN")
