@@ -285,7 +285,8 @@ def _rebuild_site_layer(module, items):
 	if name:
 		for row in frappe.get_doc("Custom Sidebar", name).sidebar_items:
 			if not row.added:
-				by_key[item_key(row)] = row
+				# Newer Frappe accepts only plain dicts; child-table rows are Documents.
+				by_key[item_key(row)] = row.as_dict()
 
 	merged = []
 	for entry in items:

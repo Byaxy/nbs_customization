@@ -1,9 +1,17 @@
+from unittest.mock import patch
+
 import frappe
 from frappe.boot import get_module_sidebars
 from frappe.desk.doctype.sidebar.sidebar import ShellIndex, get_navigable_modules
 from frappe.tests import IntegrationTestCase
 
-from nbs_customization.setup import NBS_RETIRED_LABELS, NBS_SIDEBAR_PLACEMENTS, _site_layer_name
+from nbs_customization.setup import (
+	NBS_RETIRED_LABELS,
+	NBS_SIDEBAR_PLACEMENTS,
+	_build_target_arrangement,
+	_rebuild_site_layer,
+	_site_layer_name,
+)
 
 LEGACY_SIDEBAR = "NBS Customization"
 EXPECTED_HEIRS = ["Selling", "Buying", "Stock", "Assets", "Accounts", "Setup"]
@@ -37,6 +45,21 @@ class TestNBSNavigation(IntegrationTestCase):
 			present = {(row.label, row.link_type, row.link_to) for row in rows}
 			missing = [row[0] for row in spec if (row[0], row[2], row[1]) not in present]
 			self.assertFalse(missing, f"{module} is missing NBS links: {missing}")
+
+	def test_rebuild_site_layer_sends_plain_rows(self):
+		items = _build_target_arrangement("Stock", NBS_SIDEBAR_PLACEMENTS["Stock"])
+		merged_rows = []
+
+		def capture(_module, items, user=None):
+			merged_rows.extend(items)
+			return {}
+
+		save_path = "frappe.desk.doctype.custom_sidebar.custom_sidebar._save_customization"
+		with patch(save_path, side_effect=capture):
+			_rebuild_site_layer("Stock", items)
+
+		self.assertTrue(merged_rows)
+		self.assertTrue(all(isinstance(row, dict) for row in merged_rows))
 
 	def test_stock_sidebar_drops_retired_placement_items(self):
 		layer = _site_layer_name("Stock")
