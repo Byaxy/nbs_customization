@@ -43,10 +43,18 @@ frappe.nbs.account_movements = (function () {
 		sync_balance_active();
 	}
 
-	function select_account(account_id, scroll) {
+	function select_account(account_id, scroll, focus) {
 		if (!payload || !payload.summaries[account_id]) return;
 		state.account = account_id;
 		render($host, payload);
+		if (focus) {
+			setTimeout(() => {
+				$host
+					.find(".diem-tab")
+					.filter((_index, element) => $(element).attr("data-account-id") === account_id)
+					.trigger("focus");
+			}, 0);
+		}
 		if (scroll && $host && $host[0]) {
 			$host[0].scrollIntoView({ behavior: "smooth", block: "start" });
 		}
@@ -94,7 +102,7 @@ frappe.nbs.account_movements = (function () {
 				.addClass(active ? "diem-tab is-active" : "diem-tab")
 				.append($('<span class="diem-tab-name"></span>').text(tab.name))
 				.append($('<span class="diem-tab-count"></span>').text(tab.count))
-				.on("click", () => select_account(tab.id, false));
+				.on("click", () => select_account(tab.id, false, true));
 			$tabs.append($button);
 		});
 
@@ -110,7 +118,7 @@ frappe.nbs.account_movements = (function () {
 			if (event.key === "ArrowRight") next = (current + 1) % $buttons.length;
 			if (event.key === "Home") next = 0;
 			if (event.key === "End") next = $buttons.length - 1;
-			$buttons.eq(next).trigger("focus").trigger("click");
+			select_account($buttons.eq(next).attr("data-account-id"), false, true);
 		});
 	}
 
@@ -191,20 +199,32 @@ frappe.nbs.account_movements = (function () {
 
 	function transfer_value(summary) {
 		const currency = summary.currency;
-		if (summary.is_all) return amount(summary.transfers_in, currency);
-		if (summary.transfers_in) return amount_in(summary.transfers_in, currency);
-		if (summary.transfers_out) return amount_out(summary.transfers_out, currency);
+		const in_amount = flt(summary.transfers_in);
+		const out_amount = flt(summary.transfers_out);
+		if (in_amount && out_amount) {
+			return `${amount_in(in_amount, currency)} / ${amount_out(out_amount, currency)}`;
+		}
+		if (in_amount) return amount_in(in_amount, currency);
+		if (out_amount) return amount_out(out_amount, currency);
 		return amount(0, currency);
 	}
 
 	function transfer_note(summary) {
-		if (summary.is_all) {
-			return summary.transfers_in
-				? __("Moved between accounts · nets to zero")
-				: __("No transfers this period");
+		const in_amount = flt(summary.transfers_in);
+		const out_amount = flt(summary.transfers_out);
+		if (in_amount && out_amount) {
+			let note = `${__("Received")} ${amount(in_amount, summary.currency)} · ${__(
+				"Sent"
+			)} ${amount(out_amount, summary.currency)}`;
+			if (summary.is_all) note += ` · ${__("nets to zero")}`;
+			return note;
 		}
-		if (summary.transfers_in) return __("Received from another account");
-		if (summary.transfers_out) return __("Sent to another account");
+		if (in_amount) {
+			return summary.is_all
+				? __("Moved between accounts · nets to zero")
+				: __("Received from another account");
+		}
+		if (out_amount) return __("Sent to another account");
 		return __("No transfers this period");
 	}
 
@@ -330,10 +350,10 @@ frappe.nbs.account_movements = (function () {
 
 	function matches_filter(row, summary) {
 		if (state.filter === "in") {
-			return !row.is_transfer && row_money_in(row, summary) > 0;
+			return row_external_money_in(row, summary) > 0;
 		}
 		if (state.filter === "out") {
-			return !row.is_transfer && row_money_out(row, summary) > 0;
+			return row_external_money_out(row, summary) > 0;
 		}
 		if (state.filter === "tr") return Boolean(row.is_transfer);
 		return true;
@@ -498,16 +518,34 @@ frappe.nbs.account_movements = (function () {
 		$("<td class='diem-description'></td>").append(description(row)).appendTo($row);
 		$("<td class='diem-refs'></td>").append(linked_refs(row)).appendTo($row);
 
+		const currency = row_currency(row, summary);
 		const money_in = row_money_in(row, summary);
 		const money_out = row_money_out(row, summary);
-		$("<td class='text-right diem-in'></td>")
-			.text(money_in > 0 ? amount_in(money_in, row_currency(row, summary)) : "")
-			.appendTo($row);
-		$("<td class='text-right diem-out'></td>")
-			.text(money_out > 0 ? amount_out(money_out, row_currency(row, summary)) : "")
-			.appendTo($row);
+		const external_in = row_external_money_in(row, summary);
+		const external_out = row_external_money_out(row, summary);
+
+		const $in = $("<td class='text-right diem-in'></td>").appendTo($row);
+		if (money_in > 0) $in.text(amount_in(money_in, currency));
+		if (row.is_transfer && external_in > 0) {
+			$in.append(
+				$("<span class='diem-amount-note diem-note-in'></span>").text(
+					`${__("other")} ${amount_in(external_in, currency)}`
+				)
+			);
+		}
+
+		const $out = $("<td class='text-right diem-out'></td>").appendTo($row);
+		if (money_out > 0) $out.text(amount_out(money_out, currency));
+		if (row.is_transfer && external_out > 0) {
+			$out.append(
+				$("<span class='diem-amount-note diem-note-out'></span>").text(
+					`${__("fee")} ${amount_out(external_out, currency)}`
+				)
+			);
+		}
+
 		$("<td class='text-right diem-balance'></td>")
-			.text(signed_amount(row_balance(row, summary), row_currency(row, summary)))
+			.text(signed_amount(row_balance(row, summary), currency))
 			.appendTo($row);
 	}
 
@@ -610,6 +648,14 @@ frappe.nbs.account_movements = (function () {
 
 	function row_money_out(row, summary) {
 		return flt(use_base(row, summary) ? row.money_out_base : row.money_out);
+	}
+
+	function row_external_money_in(row, summary) {
+		return flt(use_base(row, summary) ? row.external_money_in_base : row.external_money_in);
+	}
+
+	function row_external_money_out(row, summary) {
+		return flt(use_base(row, summary) ? row.external_money_out_base : row.external_money_out);
 	}
 
 	function row_balance(row, summary) {

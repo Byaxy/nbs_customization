@@ -4,6 +4,7 @@ from frappe.utils import flt, getdate
 
 from nbs_customization.nbs_customization.page.daily_income_expense.balances import (
 	get_cash_bank_balances,
+	validate_company_access,
 )
 
 
@@ -16,6 +17,7 @@ def _resolve_dates(from_date=None, to_date=None, report_date=None):
 @frappe.whitelist()
 def get_data(company=None, from_date=None, to_date=None, report_date=None):
 	company = company or frappe.defaults.get_user_default("Company")
+	validate_company_access(company)
 	start, end = _resolve_dates(from_date, to_date, report_date)
 	if not company or not start or not end:
 		frappe.throw(_("Company, From Date and To Date are required."))

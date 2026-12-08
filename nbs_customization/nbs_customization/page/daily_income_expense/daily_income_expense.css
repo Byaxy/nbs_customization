@@ -877,3 +877,21 @@
 .diem-bf-total-line.is-total strong {
 	color: #0b1f4d;
 }
+
+.diem-amount-note {
+	display: block;
+	margin-top: 2px;
+	font-size: 11px;
+	font-weight: 400;
+	white-space: nowrap;
+}
+
+.diem-amount-note.diem-note-in {
+	color: #15803d;
+	opacity: 0.85;
+}
+
+.diem-amount-note.diem-note-out {
+	color: #b91c1c;
+	opacity: 0.85;
+}

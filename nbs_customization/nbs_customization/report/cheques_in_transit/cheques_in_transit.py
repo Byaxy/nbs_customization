@@ -202,7 +202,7 @@ def _get_clearing_accounts(filters):
 			accounts = [a for a in accounts if a]
 			if accounts:
 				return sorted(
-					frappe.get_all(
+					frappe.get_list(
 						"Account",
 						filters={"company": filters.company, "name": ("in", tuple(accounts))},
 						pluck="name",

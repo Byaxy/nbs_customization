@@ -8,6 +8,7 @@ from frappe.utils import flt, formatdate, getdate
 from nbs_customization.controllers.check_clearing import get_cheques_in_transit_accounts
 from nbs_customization.nbs_customization.page.daily_income_expense.balances import (
 	get_cash_bank_balances,
+	validate_company_access,
 )
 
 CIT_LABEL = "Cheques in Transit"
@@ -79,10 +80,7 @@ def get_account_movements(company=None, from_date=None, to_date=None):
 
 def _validate(company, from_date, to_date):
 	company = company or frappe.defaults.get_user_default("Company")
-	if not company or not isinstance(company, str):
-		frappe.throw(_("Company is required."))
-	if not frappe.db.exists("Company", company):
-		frappe.throw(_("Company {0} not found.").format(company))
+	validate_company_access(company)
 	if not frappe.has_permission("GL Entry", "read"):
 		frappe.throw(_("Not permitted to read GL Entry."), frappe.PermissionError)
 
@@ -197,7 +195,10 @@ def _cit_outstanding(company, start, cit_names, groups, bf_by_account):
 	for row in candidates:
 		if not _cheque_open_at(row, start):
 			continue
-		net = flt(nets.get(row["net_key"], 0))
+		net_info = nets.get(row["net_key"])
+		if not net_info:
+			continue
+		net = net_info["net_base"] if group["display_base"] else net_info["net"]
 		if not net:
 			continue
 
@@ -360,7 +361,8 @@ def _cheque_gl_nets(company, start, cit_names, candidates):
 	rows = frappe.db.sql(
 		f"""
 		SELECT voucher_type, voucher_no,
-			SUM(debit_in_account_currency - credit_in_account_currency) AS net
+			SUM(debit_in_account_currency - credit_in_account_currency) AS net,
+			SUM(debit - credit) AS net_base
 		FROM `tabGL Entry`
 		WHERE company = %(company)s
 			AND docstatus = 1
@@ -373,7 +375,13 @@ def _cheque_gl_nets(company, start, cit_names, candidates):
 		params,
 		as_dict=True,
 	)
-	return {(row.voucher_type, row.voucher_no): flt(row.net) for row in rows}
+	return {
+		(row.voucher_type, row.voucher_no): {
+			"net": flt(row.net),
+			"net_base": flt(row.net_base),
+		}
+		for row in rows
+	}
 
 
 def _cheque_open_at(row, start):
@@ -431,26 +439,64 @@ def _tag_transfers(rows, physical, groups):
 		by_voucher.setdefault((row.voucher_type, row.voucher_no), []).append(row)
 
 	for legs in by_voucher.values():
-		has_in = any(flt(leg.amount) > 0 for leg in legs)
-		has_out = any(flt(leg.amount) < 0 for leg in legs)
-		if not (has_in and has_out):
+		positives = [leg for leg in legs if flt(leg.amount_base) > 0]
+		negatives = [leg for leg in legs if flt(leg.amount_base) < 0]
+		total_in = sum(flt(leg.amount_base) for leg in positives)
+		total_out = sum(-flt(leg.amount_base) for leg in negatives)
+		transfer_total = min(total_in, total_out)
+		if transfer_total <= 0:
 			continue
+
+		_allocate_transfer(positives, transfer_total)
+		_allocate_transfer(negatives, transfer_total)
 
 		for leg in legs:
 			amount = flt(leg.amount)
-			if not amount:
+			amount_base = flt(leg.amount_base)
+			transfer_base = flt(leg.pop("_transfer_base", 0))
+			if not amount or not amount_base:
 				continue
+
+			transfer_acct = abs(amount) * (transfer_base / abs(amount_base))
+			transfer_acct = min(abs(amount), transfer_acct)
+			if amount > 0:
+				leg["transfer_money_in"] = transfer_acct
+				leg["transfer_money_out"] = 0.0
+				leg["transfer_money_in_base"] = transfer_base
+				leg["transfer_money_out_base"] = 0.0
+			elif amount < 0:
+				leg["transfer_money_in"] = 0.0
+				leg["transfer_money_out"] = transfer_acct
+				leg["transfer_money_in_base"] = 0.0
+				leg["transfer_money_out_base"] = transfer_base
+			else:
+				continue
+			leg["is_transfer"] = 1 if transfer_base > 0 else 0
+
+		for leg in legs:
+			if not leg.get("is_transfer"):
+				continue
+			amount = flt(leg.amount)
 			other_accounts = []
 			for peer in legs:
-				if peer is leg:
+				if not (flt(peer.get("transfer_money_in")) or flt(peer.get("transfer_money_out"))):
 					continue
 				peer_amount = flt(peer.amount)
 				if (amount > 0 and peer_amount < 0) or (amount < 0 and peer_amount > 0):
 					other_accounts.append(_account_label(peer.account, physical, groups))
 
-			leg["is_transfer"] = 1
 			leg["other_accounts"] = list(dict.fromkeys(other_accounts))
 			leg["dir_label"] = "From" if amount > 0 else "To"
+
+
+def _allocate_transfer(legs, transfer_total):
+	remaining = transfer_total
+	for leg in sorted(legs, key=lambda row: (str(row.get("posting_date") or ""), row.get("gl_name") or "")):
+		allocated = 0.0
+		if remaining > 0:
+			allocated = min(abs(flt(leg.amount_base)), remaining)
+			remaining -= allocated
+		leg["_transfer_base"] = allocated
 
 
 def _account_label(account, physical, groups):
@@ -609,6 +655,15 @@ def _decorate_row(row, physical, groups, links, abbr):
 	row["money_out"] = -row["amount"] if row["amount"] < 0 else 0.0
 	row["money_in_base"] = row["amount_base"] if row["amount_base"] > 0 else 0.0
 	row["money_out_base"] = -row["amount_base"] if row["amount_base"] < 0 else 0.0
+	row["transfer_money_in"] = flt(row.get("transfer_money_in"))
+	row["transfer_money_out"] = flt(row.get("transfer_money_out"))
+	row["transfer_money_in_base"] = flt(row.get("transfer_money_in_base"))
+	row["transfer_money_out_base"] = flt(row.get("transfer_money_out_base"))
+	row["external_money_in"] = row["money_in"] - row["transfer_money_in"]
+	row["external_money_out"] = row["money_out"] - row["transfer_money_out"]
+	row["external_money_in_base"] = row["money_in_base"] - row["transfer_money_in_base"]
+	row["external_money_out_base"] = row["money_out_base"] - row["transfer_money_out_base"]
+	row["has_external"] = bool(row["external_money_in"] or row["external_money_out"])
 
 
 def _linked_expense(row, links):
@@ -714,10 +769,10 @@ def _build_summaries(rows, bf_by_account, physical, groups, cash_names, cit_name
 
 
 def _summary(rows, brought_forward, currency, summary_id, is_all, is_cit, display_base, account_count=0):
-	money_in = sum(_sum_value(row, "money_in", display_base) for row in rows if not row.is_transfer)
-	money_out = sum(_sum_value(row, "money_out", display_base) for row in rows if not row.is_transfer)
-	transfers_in = sum(_sum_value(row, "money_in", display_base) for row in rows if row.is_transfer)
-	transfers_out = sum(_sum_value(row, "money_out", display_base) for row in rows if row.is_transfer)
+	money_in = sum(_sum_value(row, "external_money_in", display_base) for row in rows)
+	money_out = sum(_sum_value(row, "external_money_out", display_base) for row in rows)
+	transfers_in = sum(_sum_value(row, "transfer_money_in", display_base) for row in rows)
+	transfers_out = sum(_sum_value(row, "transfer_money_out", display_base) for row in rows)
 	all_in = sum(_sum_value(row, "money_in", display_base) for row in rows)
 	all_out = sum(_sum_value(row, "money_out", display_base) for row in rows)
 
@@ -734,12 +789,8 @@ def _summary(rows, brought_forward, currency, summary_id, is_all, is_cit, displa
 		"transfers_in": flt(transfers_in),
 		"transfers_out": flt(transfers_out),
 		"carried_forward": flt(brought_forward + all_in - all_out),
-		"in_count": len(
-			[row for row in rows if not row.is_transfer and _sum_value(row, "money_in", display_base) > 0]
-		),
-		"out_count": len(
-			[row for row in rows if not row.is_transfer and _sum_value(row, "money_out", display_base) > 0]
-		),
+		"in_count": len([row for row in rows if _sum_value(row, "external_money_in", display_base) > 0]),
+		"out_count": len([row for row in rows if _sum_value(row, "external_money_out", display_base) > 0]),
 		"row_count": len(rows),
 	}
 

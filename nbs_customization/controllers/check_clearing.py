@@ -51,7 +51,7 @@ def get_cheques_in_transit_accounts(company: str | None):
 				mop_names.add(row[fieldname])
 
 	names = set()
-	rows = frappe.get_all(
+	rows = frappe.get_list(
 		"Account",
 		filters={
 			"company": company,
@@ -63,7 +63,7 @@ def get_cheques_in_transit_accounts(company: str | None):
 	names.update(row.name for row in rows)
 
 	if mop_names:
-		rows = frappe.get_all(
+		rows = frappe.get_list(
 			"Account",
 			filters={"company": company, "is_group": 0, "name": ("in", tuple(mop_names))},
 			fields=["name"],
@@ -73,7 +73,7 @@ def get_cheques_in_transit_accounts(company: str | None):
 	if not names:
 		return []
 
-	return frappe.get_all(
+	return frappe.get_list(
 		"Account",
 		filters={"company": company, "name": ("in", tuple(sorted(names)))},
 		fields=["name", "account_currency"],

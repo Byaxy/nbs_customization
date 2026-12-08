@@ -2,7 +2,19 @@
 # For license information, please see license.txt
 
 import frappe
+from frappe import _
 from frappe.utils import flt
+
+
+def validate_company_access(company):
+	if not company or not isinstance(company, str) or not frappe.db.exists("Company", company):
+		frappe.throw(_("Company {0} not found.").format(company or ""))
+	if not frappe.has_permission("Company", "read", doc=company):
+		frappe.throw(
+			_("Not permitted to access Company {0}.").format(company),
+			frappe.PermissionError,
+		)
+
 
 CASH_BANK_CONDITION = """
 	acc.is_group = 0
@@ -49,6 +61,8 @@ def get_cash_bank_balances(company, start_date, end_date=None):
 		as_dict=True,
 	)
 
+	rows = _filter_permitted_accounts(rows)
+
 	for row in rows:
 		row["brought_forward"] = flt(row.brought_forward)
 		row["day_movement"] = flt(row.day_movement)
@@ -64,3 +78,17 @@ def get_cash_bank_balances(company, start_date, end_date=None):
 	}
 
 	return rows, total
+
+
+def _filter_permitted_accounts(rows):
+	names = [row.account for row in rows]
+	if not names:
+		return rows
+	allowed = set(
+		frappe.get_list(
+			"Account",
+			filters={"name": ("in", tuple(names))},
+			pluck="name",
+		)
+	)
+	return [row for row in rows if row.account in allowed]

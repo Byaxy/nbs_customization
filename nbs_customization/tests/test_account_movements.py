@@ -11,6 +11,9 @@ from nbs_customization.nbs_customization.page.daily_income_expense.account_movem
 from nbs_customization.nbs_customization.page.daily_income_expense.balances import (
 	get_cash_bank_balances,
 )
+from nbs_customization.nbs_customization.page.daily_income_expense.daily_income_expense import (
+	get_data,
+)
 from nbs_customization.tests.sales_doubles import (
 	ensure_mop_default,
 	ensure_test_customer,
@@ -173,6 +176,40 @@ class IntegrationTestAccountMovements(IntegrationTestCase):
 				"account": self.BANK,
 				"debit_in_account_currency": 0,
 				"credit_in_account_currency": amount,
+			},
+		)
+		je.insert(ignore_permissions=True)
+		je.submit()
+		return self._track(je)
+
+	def _transfer_with_fee(self, amount=100, fee=5):
+		je = frappe.new_doc("Journal Entry")
+		je.voucher_type = "Journal Entry"
+		je.company = self.COMPANY
+		je.posting_date = self.FROM_DATE
+		je.user_remark = "Move to cash with fee"
+		je.append(
+			"accounts",
+			{
+				"account": self.CASH,
+				"debit_in_account_currency": amount,
+				"credit_in_account_currency": 0,
+			},
+		)
+		je.append(
+			"accounts",
+			{
+				"account": self.EXPENSE_ACCOUNT,
+				"debit_in_account_currency": fee,
+				"credit_in_account_currency": 0,
+			},
+		)
+		je.append(
+			"accounts",
+			{
+				"account": self.BANK,
+				"debit_in_account_currency": 0,
+				"credit_in_account_currency": amount + fee,
 			},
 		)
 		je.insert(ignore_permissions=True)
@@ -371,6 +408,74 @@ class IntegrationTestAccountMovements(IntegrationTestCase):
 			self._assert_gl_balance(self.CASH, summaries[self.CASH]["carried_forward"])
 		finally:
 			self._cleanup(opening)
+
+	def test_transfer_with_fee_is_split(self):
+		opening = self._opening()
+		transfer = self._transfer_with_fee()
+
+		try:
+			payload = self._payload()
+			summaries = payload["summaries"]
+
+			self.assertEqual(flt(summaries["all"]["money_out"]), 5)
+			self.assertEqual(flt(summaries["all"]["transfers_in"]), 100)
+			self.assertEqual(flt(summaries["all"]["transfers_out"]), 100)
+			self.assertEqual(
+				flt(summaries["all"]["carried_forward"]),
+				flt(summaries["all"]["brought_forward"]) - 5,
+			)
+
+			bank = summaries[self.BANK]
+			self.assertEqual(flt(bank["money_out"]), 5)
+			self.assertEqual(flt(bank["transfers_out"]), 100)
+
+			cash = summaries[self.CASH]
+			self.assertEqual(flt(cash["money_in"]), 0)
+			self.assertEqual(flt(cash["transfers_in"]), 100)
+
+			bank_row = self._row(payload, self.BANK, transfer.name)
+			self.assertEqual(bank_row["is_transfer"], 1)
+			self.assertEqual(flt(bank_row["money_out"]), 105)
+			self.assertEqual(flt(bank_row["transfer_money_out"]), 100)
+			self.assertEqual(flt(bank_row["external_money_out"]), 5)
+			self.assertEqual(bank_row["other_accounts"], [self.CASH])
+
+			cash_row = self._row(payload, self.CASH, transfer.name)
+			self.assertEqual(flt(cash_row["transfer_money_in"]), 100)
+			self.assertEqual(flt(cash_row["external_money_in"]), 0)
+
+			balance_bank = next(row for row in payload["balance_rows"] if row["id"] == self.BANK)
+			self.assertEqual(flt(balance_bank["money_out"]), 105)
+		finally:
+			self._cleanup(opening)
+
+	def test_company_permission_enforced(self):
+		user = frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": "movement-permission@example.com",
+				"first_name": "Movement Permission",
+				"send_welcome_email": 0,
+				"roles": [{"role": "Accounts User"}],
+			}
+		).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": "User Permission",
+				"user": user.name,
+				"allow": "Company",
+				"for_value": "_Test Company 1",
+			}
+		).insert(ignore_permissions=True)
+
+		try:
+			frappe.set_user(user.name)
+			with self.assertRaises(frappe.PermissionError):
+				get_account_movements(self.COMPANY, str(self.FROM_DATE), str(self.TO_DATE))
+			with self.assertRaises(frappe.PermissionError):
+				get_data(self.COMPANY, str(self.FROM_DATE), str(self.TO_DATE))
+		finally:
+			frappe.set_user("Administrator")
 
 	def _assert_gl_balance(self, account, expected):
 		actual = frappe.db.sql(
