@@ -54,6 +54,13 @@
 			delivered: "green",
 			cancelled: "red-dark",
 		},
+		delivery_status: {
+			"not delivered": "red",
+			"partly delivered": "blue",
+			"fully delivered": "green",
+			closed: "gray",
+			"not applicable": "gray",
+		},
 		conversion_status: {
 			draft: "gray",
 			pending: "amber",

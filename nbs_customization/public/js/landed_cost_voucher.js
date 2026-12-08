@@ -9,9 +9,12 @@ frappe.ui.form.on("Landed Cost Voucher", {
 			frm.doc.items &&
 			frm.doc.items.length > 0
 		) {
-			frm.add_custom_button(__("Distribution Calculator"), () => {
-				open_distribution_dialog(frm);
-			}).addClass("btn btn-danger btn-default btn-sm");
+			frm.add_custom_button(
+				__("Distribution Calculator"),
+				() => open_distribution_dialog(frm),
+				null,
+				"danger"
+			);
 		}
 	},
 });

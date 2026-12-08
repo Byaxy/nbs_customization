@@ -32,6 +32,61 @@ def get_clearing_account(pe, mop):
 	return pe.paid_from or mop.get("clearing_account_outward")
 
 
+CIT_ACCOUNT_NAMES = ("Cheques in Transit - Inward", "Cheques in Transit - Outward")
+
+
+def get_cheques_in_transit_accounts(company: str | None):
+	"""Company-scoped cheque clearing accounts (MOP links plus account-name fallback)."""
+	if not company:
+		return []
+
+	mop_names = set()
+	for row in frappe.get_all(
+		"Mode of Payment",
+		filters={"is_check": 1},
+		fields=["clearing_account_inward", "clearing_account_outward"],
+	):
+		for fieldname in ("clearing_account_inward", "clearing_account_outward"):
+			if row.get(fieldname):
+				mop_names.add(row[fieldname])
+
+	names = set()
+	rows = frappe.get_list(
+		"Account",
+		filters={
+			"company": company,
+			"is_group": 0,
+			"account_name": ("in", CIT_ACCOUNT_NAMES),
+		},
+		fields=["name"],
+		limit=0,
+		limit_page_length=0,
+	)
+	names.update(row.name for row in rows)
+
+	if mop_names:
+		rows = frappe.get_list(
+			"Account",
+			filters={"company": company, "is_group": 0, "name": ("in", tuple(mop_names))},
+			fields=["name"],
+			limit=0,
+			limit_page_length=0,
+		)
+		names.update(row.name for row in rows)
+
+	if not names:
+		return []
+
+	return frappe.get_list(
+		"Account",
+		filters={"company": company, "name": ("in", tuple(sorted(names)))},
+		fields=["name", "account_currency"],
+		order_by="name",
+		limit=0,
+		limit_page_length=0,
+	)
+
+
 def resolve_expected_paid_from(mode_of_payment: str | None, company: str | None) -> str | None:
 	"""Check-aware account a MoP must pay from: clearing outward for checks, else MoP default."""
 	if not mode_of_payment:

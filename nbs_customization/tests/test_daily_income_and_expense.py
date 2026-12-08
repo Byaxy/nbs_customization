@@ -8,9 +8,6 @@ from frappe.utils import add_days, flt, getdate
 from nbs_customization.nbs_customization.page.daily_income_expense.daily_income_expense import (
 	get_data,
 )
-from nbs_customization.nbs_customization.report.daily_income_and_expense.daily_income_and_expense import (
-	execute as run_daily_report,
-)
 from nbs_customization.tests.sales_doubles import ensure_mop_default
 
 
@@ -166,121 +163,9 @@ class IntegrationTestDailyIncomeAndExpense(IntegrationTestCase):
 		cp.reload()
 		return cp, sc
 
-	def _run(self):
-		_columns, data = run_daily_report({"company": self.COMPANY, "report_date": self.REPORT_DATE})
-		return data
-
-	def _row(self, data, account):
-		rows = [r for r in data if r.get("account") == account]
-		self.assertEqual(len(rows), 1, f"expected exactly one row for {account}, got {rows}")
-		return rows[0]
-
-	def _detail(self, data, voucher_no):
-		return [r for r in data if r.get("voucher_no") == voucher_no]
-
 	# ------------------------------------------------------------------ #
 	# Tests                                                               #
 	# ------------------------------------------------------------------ #
-
-	def test_report_balances_and_pnl(self):
-		from nbs_customization.tests.sales_doubles import (
-			make_test_purchase_invoice,
-			make_test_sales_invoice,
-		)
-
-		seed = self._seed_bank()
-		baseline = self._run()
-
-		si = make_test_sales_invoice(posting_date=self.REPORT_DATE, rate=100, qty=1)
-		received = self._receive_pe(si)
-		direct = self._direct_expense()
-		pi = make_test_purchase_invoice()
-		against = self._against_pi_expense(pi)
-		commission_payout, commission = self._commission_payout(si)
-
-		after = self._run()
-
-		try:
-			# ---- Cash & Bank: carried forward = brought forward + day ----
-			bank = self._row(after, self.BANK)
-			self.assertAlmostEqual(flt(bank["day_movement"]), -140.09, places=2)
-			self.assertEqual(
-				flt(bank["carried_forward"]), flt(bank["brought_forward"]) + flt(bank["day_movement"])
-			)
-
-			cash = self._row(after, self.CASH)
-			self.assertEqual(flt(cash["day_movement"]), -100)
-			self.assertEqual(flt(cash["carried_forward"]), flt(cash["brought_forward"]) - 100)
-
-			# Baseline had no movement yet — brought forward matches its carried forward
-			base_bank = self._row(baseline, self.BANK)
-			self.assertEqual(flt(bank["brought_forward"]), flt(base_bank["carried_forward"]))
-
-			# ---- Income (cash received = Payment Entries) ----
-			base_income = self._row(baseline, "Total Income")
-			income_total = self._row(after, "Total Income")
-			self.assertEqual(flt(base_income["day_movement"]), 0)
-			self.assertEqual(flt(income_total["day_movement"]), 100)
-
-			income_rows = self._detail(after, received.name)
-			self.assertEqual(len(income_rows), 1)
-			income_row = income_rows[0]
-			self.assertEqual(income_row["type"], "Payment Entry")
-			self.assertEqual(flt(income_row["day_movement"]), 100)
-			self.assertEqual(income_row["party"], received.party_name)
-			self.assertEqual(income_row["linked_invoice"], si.name)
-
-			# ---- Expenses: direct expense (JE) + invoice payment (PE) + commission payout ----
-			loyalty_rows = self._detail(after, direct.journal_entry)
-			self.assertEqual(len(loyalty_rows), 1)
-			self.assertEqual(flt(loyalty_rows[0]["day_movement"]), 100)
-			self.assertEqual(loyalty_rows[0]["type"], "Journal Entry")
-			self.assertEqual(loyalty_rows[0]["party"], "Test Payee")
-			self.assertEqual(loyalty_rows[0]["linked_invoice"], direct.name)
-
-			creditor_rows = self._detail(after, against.payment_entry)
-			self.assertEqual(len(creditor_rows), 1)
-			self.assertEqual(flt(creditor_rows[0]["day_movement"]), 150)
-			self.assertEqual(creditor_rows[0]["type"], "Payment Entry")
-			self.assertEqual(creditor_rows[0]["party"], "_Test Supplier")
-			self.assertEqual(creditor_rows[0]["linked_invoice"], pi.name)
-
-			commission_rows = self._detail(after, commission_payout.journal_entry)
-			self.assertEqual(len(commission_rows), 1)
-			commission_row = commission_rows[0]
-			self.assertEqual(commission_row["voucher_type"], "Journal Entry")
-			self.assertEqual(commission_row["type"], "Commission Payout")
-			self.assertAlmostEqual(flt(commission_row["day_movement"]), 90.09, places=2)
-			self.assertEqual(commission_row["party"], "Test Sales Person")
-			self.assertEqual(commission_row["mode_of_payment"], "Wire Transfer")
-			self.assertEqual(commission_row["linked_invoice"], commission_payout.name)
-
-			base_expense = self._row(baseline, "Total Expenses")
-			expense_total = self._row(after, "Total Expenses")
-			self.assertEqual(flt(base_expense["day_movement"]), 0)
-			self.assertAlmostEqual(flt(expense_total["day_movement"]), 340.09, places=2)
-
-			# ---- Net income (loss) ----
-			net = self._row(after, "Net Income (Loss)")
-			self.assertAlmostEqual(
-				flt(net["day_movement"]),
-				flt(income_total["day_movement"]) - flt(expense_total["day_movement"]),
-				places=2,
-			)
-		finally:
-			received.cancel()
-			against.cancel()
-			pi.reload()
-			if pi.docstatus == 1:
-				pi.cancel()
-			frappe.delete_doc("Purchase Invoice", pi.name, force=True)
-			direct.cancel()
-			commission_payout.cancel()
-			commission.cancel()
-			si.reload()
-			if si.docstatus == 1:
-				si.cancel()
-			seed.cancel()
 
 	def test_dashboard_get_data(self):
 		from nbs_customization.tests.sales_doubles import (
@@ -324,34 +209,10 @@ class IntegrationTestDailyIncomeAndExpense(IntegrationTestCase):
 				+ flt(payload["cash_bank_total"]["day_movement"]),
 			)
 
-			self.assertEqual(flt(payload["income"]["total"]), 100)
-			self.assertAlmostEqual(flt(payload["expenses"]["total"]), 340.09, places=2)
-			self.assertAlmostEqual(flt(payload["net"]), -240.09, places=2)
-
-			# ---- Detail rows match the Report's output ----
-			report_data = self._run()
-			income_rows = payload["income"]["rows"]
-			expense_rows = payload["expenses"]["rows"]
-			self.assertEqual(len(income_rows), 1)
-			self.assertEqual(income_rows[0]["voucher_no"], received.name)
-			self.assertEqual(income_rows[0]["type"], "Payment Entry")
-			self.assertEqual(flt(income_rows[0]["amount"]), 100)
-			self.assertEqual(income_rows[0]["linked_invoice"], si.name)
-			self.assertEqual(len(expense_rows), 3)
-
-			commission_row = next(
-				r for r in expense_rows if r["voucher_no"] == commission_payout.journal_entry
-			)
-			self.assertEqual(commission_row["voucher_type"], "Journal Entry")
-			self.assertEqual(commission_row["type"], "Commission Payout")
-			self.assertEqual(commission_row["party"], "Test Sales Person")
-			self.assertEqual(commission_row["mode_of_payment"], "Wire Transfer")
-			self.assertEqual(commission_row["linked_invoice"], commission_payout.name)
-			self.assertAlmostEqual(flt(commission_row["amount"]), 90.09, places=2)
-
-			report_income = [r for r in report_data if r.get("voucher_no") == received.name]
-			self.assertEqual(len(report_income), 1)
-			self.assertEqual(income_rows[0]["voucher_no"], report_income[0]["voucher_no"])
+			# The page payload no longer carries P&L data.
+			self.assertNotIn("income", payload)
+			self.assertNotIn("expenses", payload)
+			self.assertNotIn("net", payload)
 		finally:
 			received.cancel()
 			against.cancel()

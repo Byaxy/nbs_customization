@@ -18,8 +18,6 @@ frappe.pages["daily_income_expense"].on_page_load = function (wrapper) {
 		frappe.utils.get_url_arg("from_date") || frappe.utils.get_url_arg("report_date");
 	const url_to = frappe.utils.get_url_arg("to_date") || frappe.utils.get_url_arg("report_date");
 	const url_company = frappe.utils.get_url_arg("company");
-	const url_income_only = frappe.utils.get_url_arg("income_only");
-	const url_expense_only = frappe.utils.get_url_arg("expense_only");
 	const default_from = is_valid_date(url_from) ? url_from : frappe.datetime.get_today();
 	const default_to = is_valid_date(url_to) ? url_to : default_from;
 	const default_company = url_company || frappe.defaults.get_user_default("Company");
@@ -45,18 +43,6 @@ frappe.pages["daily_income_expense"].on_page_load = function (wrapper) {
 			default: default_to,
 		},
 		{
-			fieldname: "income_only",
-			label: __("Income Only"),
-			fieldtype: "Check",
-			default: url_income_only === "1" ? 1 : 0,
-		},
-		{
-			fieldname: "expense_only",
-			label: __("Expense Only"),
-			fieldtype: "Check",
-			default: url_expense_only === "1" ? 1 : 0,
-		},
-		{
 			fieldname: "report_date",
 			label: __("Date (Legacy)"),
 			fieldtype: "Date",
@@ -65,6 +51,7 @@ frappe.pages["daily_income_expense"].on_page_load = function (wrapper) {
 	];
 
 	let initializing = true;
+	let last_movements_key = null;
 
 	filter_df.forEach((df) => {
 		const $wrap = $('<div class="daily-ie-filter"></div>').appendTo($filters);
@@ -90,8 +77,6 @@ frappe.pages["daily_income_expense"].on_page_load = function (wrapper) {
 	controls.company.set_value(filter_df[0].default);
 	controls.from_date.set_value(filter_df[1].default);
 	controls.to_date.set_value(filter_df[2].default);
-	controls.income_only.set_value(filter_df[3].default);
-	controls.expense_only.set_value(filter_df[4].default);
 	// Backward compat: legacy report_date URL
 	const legacy = is_valid_date(frappe.utils.get_url_arg("report_date"))
 		? frappe.utils.get_url_arg("report_date")
@@ -106,14 +91,10 @@ frappe.pages["daily_income_expense"].on_page_load = function (wrapper) {
 		const company = controls.company.get_value();
 		const from_date = controls.from_date.get_value();
 		const to_date = controls.to_date.get_value();
-		const income_only = controls.income_only.get_value() ? 1 : 0;
-		const expense_only = controls.expense_only.get_value() ? 1 : 0;
 		const qs = frappe.utils.make_query_string({
 			company,
 			from_date,
 			to_date,
-			income_only,
-			expense_only,
 		});
 		window.history.replaceState(null, "", location.pathname + (qs === "?" ? "" : qs));
 	}
@@ -125,8 +106,6 @@ frappe.pages["daily_income_expense"].on_page_load = function (wrapper) {
 		const company = controls.company.get_value();
 		const from_date = controls.from_date.get_value();
 		const to_date = controls.to_date.get_value();
-		const income_only = controls.income_only.get_value() ? 1 : 0;
-		const expense_only = controls.expense_only.get_value() ? 1 : 0;
 		if (!company || !from_date || !to_date) {
 			return;
 		}
@@ -135,96 +114,164 @@ frappe.pages["daily_income_expense"].on_page_load = function (wrapper) {
 			return;
 		}
 
-		const res = await frappe.call({
-			method: "nbs_customization.nbs_customization.page.daily_income_expense.daily_income_expense.get_data",
-			args: { company, from_date, to_date, income_only, expense_only },
-		});
+		const [res, movements] = await Promise.all([
+			frappe.call({
+				method: "nbs_customization.nbs_customization.page.daily_income_expense.daily_income_expense.get_data",
+				args: { company, from_date, to_date },
+			}),
+			frappe
+				.call({
+					method: "nbs_customization.nbs_customization.page.daily_income_expense.account_movements.get_account_movements",
+					args: { company, from_date, to_date },
+				})
+				.catch(() => null),
+		]);
 		if (res.message) {
-			render(res.message);
+			render(res.message, movements && movements.message);
 		}
 	}
 
-	function render(data) {
+	function render(data, movements) {
 		$body.empty();
-		render_cards(data);
-		render_cash_bank_table(data);
-		render_pnl_table(data, "income", __("Income"), __("Total Income"), [
-			{ label: __("Voucher No"), render: (row) => voucher_link(row) },
-			{ label: __("Date"), render: (row) => row.posting_date || "" },
-			{ label: __("Party / Payee"), render: (row) => row.party || "" },
-			{ label: __("Mode of Payment"), render: (row) => row.mode_of_payment || "" },
-			{ label: __("Linked Invoice"), render: (row) => row.linked_invoice || "" },
-			{
-				label: __("Amount"),
-				align: "right",
-				render: (row) => amount(row.amount, data.currency),
-			},
-		]);
-		render_pnl_table(data, "expenses", __("Expenses"), __("Total Expenses"), [
-			{ label: __("Voucher No"), render: (row) => voucher_link(row) },
-			{ label: __("Type"), render: (row) => row.type || "" },
-			{ label: __("Date"), render: (row) => row.posting_date || "" },
-			{ label: __("Party / Payee"), render: (row) => row.party || "" },
-			{ label: __("Mode of Payment"), render: (row) => row.mode_of_payment || "" },
-			{ label: __("Linked Ref"), render: (row) => row.linked_invoice || "" },
-			{
-				label: __("Amount"),
-				align: "right",
-				render: (row) => amount(row.amount, data.currency),
-			},
-		]);
-	}
-
-	function voucher_link(row) {
-		if (!row.voucher_type || !row.voucher_no) {
-			return $("<span></span>").text(row.voucher_no || "");
+		render_cash_bank_table(data, movements);
+		const $movements_host = $('<div class="daily-ie-movements-host"></div>').appendTo($body);
+		if (movements && frappe.nbs.account_movements) {
+			const key = `${data.company}|${data.from_date}|${data.to_date}`;
+			if (key !== last_movements_key) {
+				frappe.nbs.account_movements.reset();
+				last_movements_key = key;
+			}
+			frappe.nbs.account_movements.render($movements_host, movements);
 		}
-		return $("<a></a>")
-			.attr("href", frappe.utils.get_form_link(row.voucher_type, row.voucher_no))
-			.text(row.voucher_no);
 	}
 
-	function render_cards(data) {
-		const $cards = $('<div class="daily-ie-cards"></div>').appendTo($body);
-		[
-			{
-				label: __("Net Income (Loss)"),
-				value: data.net,
-				css: data.net < 0 ? "text-danger" : "text-success",
-			},
-			{
-				label: __("Total Income"),
-				value: data.income.total,
-				css: "text-success",
-			},
-			{
-				label: __("Total Expenses"),
-				value: data.expenses.total,
-				css: "text-danger",
-			},
-			{
-				label: __("Cash & Bank Carried Forward"),
-				value: data.cash_bank_total.carried_forward,
-				css: "daily-ie-cash",
-			},
-		].forEach((card) => {
-			const $card = $('<div class="daily-ie-card"></div>').appendTo($cards);
-			$card.append(`<div class="daily-ie-card-label">${card.label}</div>`);
-			const $value = $(
-				`<div class="daily-ie-card-value ${card.css}">${amount(
-					card.value,
-					data.currency
-				)}</div>`
+	function render_cash_bank_table(data, movements) {
+		const $section = $(
+			'<div class="daily-ie-section daily-ie-balances-section"></div>'
+		).appendTo($body);
+		$section.append(`<h3>${__("Cash & Bank Balances")}</h3>`);
+		$section.append(
+			`<p class="daily-ie-hint">${__("Click an account to see its movements below.")}</p>`
+		);
+
+		const balance_rows = movements && movements.balance_rows;
+		if (!balance_rows || !balance_rows.length) {
+			render_cash_bank_table_legacy($section, data);
+			return;
+		}
+
+		const $wrap = $('<div class="daily-ie-table-wrap daily-ie-table-scroll"></div>').appendTo(
+			$section
+		);
+		const $table = $(
+			'<table class="table daily-ie-table daily-ie-balances-table"></table>'
+		).appendTo($wrap);
+		$("<thead></thead>")
+			.appendTo($table)
+			.append(
+				$("<tr></tr>")
+					.append($("<th></th>").text(__("Account")))
+					.append($('<th class="text-right"></th>').text(__("Brought Forward")))
+					.append($('<th class="text-right"></th>').text(__("Money In")))
+					.append($('<th class="text-right"></th>').text(__("Money Out")))
+					.append($('<th class="text-right"></th>').text(__("Carried Forward")))
+					.append($("<th></th>").text(__("Currency")))
 			);
-			$card.append($value);
-			$card.css("border-left-color", getComputedStyle($value[0]).color);
+
+		const $tbody = $("<tbody></tbody>").appendTo($table);
+		balance_rows.forEach((row) => {
+			if (row.kind === "account") {
+				const $tr = $("<tr class='daily-ie-account-row'></tr>")
+					.attr("data-account-id", row.id)
+					.attr("tabindex", 0)
+					.attr("role", "button")
+					.attr("aria-pressed", "false");
+				const $name = $("<td></td>").append(
+					$("<span class='daily-ie-account-name'></span>").text(row.name)
+				);
+				if (row.is_cit) {
+					$name.append(
+						$("<span class='daily-ie-badge daily-ie-badge-cit'></span>").text(
+							__("Not yet cleared")
+						)
+					);
+				}
+				$name.append(
+					$(
+						"<span class='daily-ie-badge daily-ie-badge-viewing diem-viewing-badge diem-hidden'></span>"
+					).text(__("Viewing"))
+				);
+				$tr.append($name)
+					.append(
+						$('<td class="text-right"></td>').text(
+							amount(row.brought_forward, row.currency)
+						)
+					)
+					.append(
+						$('<td class="text-right daily-ie-money-in"></td>').text(
+							amount(row.money_in, row.currency)
+						)
+					)
+					.append(
+						$('<td class="text-right daily-ie-money-out"></td>').text(
+							amount(row.money_out, row.currency)
+						)
+					)
+					.append(
+						$('<td class="text-right"></td>').text(
+							amount(row.carried_forward, row.currency)
+						)
+					)
+					.append($("<td></td>").text(row.currency))
+					.appendTo($tbody);
+				return;
+			}
+
+			const $tr = $("<tr></tr>").addClass(
+				row.kind === "grand" ? "daily-ie-grand" : "daily-ie-total"
+			);
+			$tr.append($("<td></td>").text(row.name))
+				.append(
+					$('<td class="text-right"></td>').text(
+						amount(row.brought_forward, row.currency)
+					)
+				)
+				.append(
+					$('<td class="text-right daily-ie-money-in"></td>').text(
+						amount(row.money_in, row.currency)
+					)
+				)
+				.append(
+					$('<td class="text-right daily-ie-money-out"></td>').text(
+						amount(row.money_out, row.currency)
+					)
+				)
+				.append(
+					$('<td class="text-right"></td>').text(
+						amount(row.carried_forward, row.currency)
+					)
+				)
+				.append($("<td></td>").text(row.currency))
+				.appendTo($tbody);
+		});
+
+		$table.on("click", "tr[data-account-id]", function (event) {
+			if ($(event.target).closest("a, button").length) return;
+			select_movement_account($(this).attr("data-account-id"));
+		});
+		$table.on("keydown", "tr[data-account-id]", function (event) {
+			if (event.key !== "Enter" && event.key !== " ") return;
+			event.preventDefault();
+			select_movement_account($(this).attr("data-account-id"));
 		});
 	}
 
-	function render_cash_bank_table(data) {
-		const $section = $('<div class="daily-ie-section"></div>').appendTo($body);
-		$section.append(`<h3>${__("Cash & Bank Balances")}</h3>`);
+	function select_movement_account(account_id) {
+		if (!frappe.nbs.account_movements) return;
+		frappe.nbs.account_movements.select_account(account_id, true);
+	}
 
+	function render_cash_bank_table_legacy($section, data) {
 		const $wrap = $('<div class="daily-ie-table-wrap"></div>').appendTo($section);
 		const $table = $('<table class="table daily-ie-table"></table>').appendTo($wrap);
 		$("<thead></thead>")
@@ -280,53 +327,7 @@ frappe.pages["daily_income_expense"].on_page_load = function (wrapper) {
 			.appendTo($tbody);
 	}
 
-	function render_pnl_table(data, key, title, total_label, columns) {
-		const $section = $('<div class="daily-ie-section"></div>').appendTo($body);
-		$section.append(`<h3>${title} — ${data.date_label}</h3>`);
-
-		const $wrap = $('<div class="daily-ie-table-wrap"></div>').appendTo($section);
-		const $table = $('<table class="table daily-ie-table"></table>').appendTo($wrap);
-		$("<thead></thead>")
-			.appendTo($table)
-			.append(
-				$("<tr></tr>").append(
-					columns.map((col) => {
-						const $th = $("<th></th>").text(col.label);
-						if (col.align === "right") {
-							$th.addClass("text-right");
-						}
-						return $th;
-					})
-				)
-			);
-
-		const $tbody = $("<tbody></tbody>").appendTo($table);
-		(data[key].rows || []).forEach((row) => {
-			$("<tr></tr>")
-				.append(
-					columns.map((col) => {
-						const $td = $("<td></td>");
-						if (col.align === "right") {
-							$td.addClass("text-right");
-						}
-						$td.append(col.render(row));
-						return $td;
-					})
-				)
-				.appendTo($tbody);
-		});
-
-		$("<tr></tr>")
-			.addClass("daily-ie-total")
-			.append($("<td></td>").text(total_label))
-			.append(columns.slice(1, -1).map(() => $("<td></td>")))
-			.append($('<td class="text-right"></td>').text(amount(data[key].total, data.currency)))
-			.appendTo($tbody);
-	}
-
 	function amount(value, currency) {
 		return format_currency(value, currency);
 	}
-
-	load();
 };
