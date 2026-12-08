@@ -48,6 +48,10 @@ class TestNBSNavigation(IntegrationTestCase):
 
 	def test_rebuild_site_layer_sends_plain_rows(self):
 		items = _build_target_arrangement("Stock", NBS_SIDEBAR_PLACEMENTS["Stock"])
+		reference = next(item for item in items if not item.get("added"))
+		layer = frappe.new_doc("Custom Sidebar")
+		layer.append("sidebar_items", {**reference, "added": 0})
+
 		merged_rows = []
 
 		def capture(_module, items, user=None):
@@ -55,7 +59,11 @@ class TestNBSNavigation(IntegrationTestCase):
 			return {}
 
 		save_path = "frappe.desk.doctype.custom_sidebar.custom_sidebar._save_customization"
-		with patch(save_path, side_effect=capture):
+		with (
+			patch("nbs_customization.setup._site_layer_name", return_value="TEST-LAYER"),
+			patch("nbs_customization.setup.frappe.get_doc", return_value=layer),
+			patch(save_path, side_effect=capture),
+		):
 			_rebuild_site_layer("Stock", items)
 
 		self.assertTrue(merged_rows)
