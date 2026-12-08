@@ -670,9 +670,12 @@ function check_and_show_pending_loan_button(frm) {
 		callback: function (r) {
 			// Only show button if pending loans with matching items exist
 			if (r.message === true) {
-				frm.add_custom_button(__("Check Pending Loan Waybills"), () =>
-					check_pending_loans(frm)
-				).addClass("btn btn-danger btn-default btn-sm");
+				frm.add_custom_button(
+					__("Check Pending Loan Waybills"),
+					() => check_pending_loans(frm),
+					null,
+					"danger"
+				);
 			}
 		},
 		error: function (err) {
