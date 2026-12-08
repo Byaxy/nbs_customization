@@ -89,6 +89,8 @@ def _filter_permitted_accounts(rows):
 			"Account",
 			filters={"name": ("in", tuple(names))},
 			pluck="name",
+			limit=0,
+			limit_page_length=0,
 		)
 	)
 	return [row for row in rows if row.account in allowed]

@@ -9,6 +9,7 @@ from nbs_customization.nbs_customization.page.daily_income_expense.account_movem
 	get_account_movements,
 )
 from nbs_customization.nbs_customization.page.daily_income_expense.balances import (
+	_filter_permitted_accounts,
 	get_cash_bank_balances,
 )
 from nbs_customization.nbs_customization.page.daily_income_expense.daily_income_expense import (
@@ -448,6 +449,14 @@ class IntegrationTestAccountMovements(IntegrationTestCase):
 			self.assertEqual(flt(balance_bank["money_out"]), 105)
 		finally:
 			self._cleanup(opening)
+
+	def test_permitted_account_filter_keeps_more_than_twenty(self):
+		names = frappe.get_all("Account", pluck="name", limit=25)
+		self.assertGreaterEqual(len(names), 25)
+
+		rows = [frappe._dict(account=name) for name in names]
+		filtered = _filter_permitted_accounts(rows)
+		self.assertEqual(len(filtered), len(names))
 
 	def test_company_permission_enforced(self):
 		user = frappe.get_doc(

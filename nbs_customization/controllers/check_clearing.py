@@ -59,6 +59,8 @@ def get_cheques_in_transit_accounts(company: str | None):
 			"account_name": ("in", CIT_ACCOUNT_NAMES),
 		},
 		fields=["name"],
+		limit=0,
+		limit_page_length=0,
 	)
 	names.update(row.name for row in rows)
 
@@ -67,6 +69,8 @@ def get_cheques_in_transit_accounts(company: str | None):
 			"Account",
 			filters={"company": company, "is_group": 0, "name": ("in", tuple(mop_names))},
 			fields=["name"],
+			limit=0,
+			limit_page_length=0,
 		)
 		names.update(row.name for row in rows)
 
@@ -78,6 +82,8 @@ def get_cheques_in_transit_accounts(company: str | None):
 		filters={"company": company, "name": ("in", tuple(sorted(names)))},
 		fields=["name", "account_currency"],
 		order_by="name",
+		limit=0,
+		limit_page_length=0,
 	)
 
 

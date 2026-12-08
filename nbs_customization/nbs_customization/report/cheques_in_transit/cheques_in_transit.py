@@ -206,6 +206,8 @@ def _get_clearing_accounts(filters):
 						"Account",
 						filters={"company": filters.company, "name": ("in", tuple(accounts))},
 						pluck="name",
+						limit=0,
+						limit_page_length=0,
 					)
 				)
 
