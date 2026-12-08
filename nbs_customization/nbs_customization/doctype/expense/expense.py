@@ -502,14 +502,28 @@ class Expense(Document):
 			get_payment_entry,
 		)
 
-		pe = get_payment_entry("Purchase Invoice", self.purchase_invoice)
+		pe = get_payment_entry("Purchase Invoice", self.purchase_invoice, bank_account=self.paid_from)
+		if pe.deductions and flt(self.amount, 2) != flt(pi.outstanding_amount, 2):
+			# Core applies the discount against the full outstanding amount, so
+			# a partial Expense here would silently settle the whole invoice.
+			frappe.throw(
+				_(
+					"Purchase Invoice {0} has an early-payment discount. This flow can "
+					"only pay the full outstanding amount ({1}). For a partial payment, "
+					"create a Payment Entry directly."
+				).format(
+					pi.name,
+					frappe.format_value(pi.outstanding_amount, {"fieldtype": "Currency"}),
+				)
+			)
 		pe.posting_date = self.expense_date
 		pe.paid_from = self.paid_from
-		pe.paid_amount = self.amount
-		pe.received_amount = self.amount
-		pe.source_exchange_rate = 1
-		pe.target_exchange_rate = 1
+		if not pe.deductions:
+			# No early-payment discount: pay the amount recorded on the Expense.
+			pe.paid_amount = self.amount
+			pe.received_amount = self.amount
 		pe.mode_of_payment = self.mode_of_payment
+		pe.check_bank = self.check_bank
 		pe.reference_no = self.reference_no
 		# For Check, require explicit reference_date (no silent fallback)
 		if self.is_check and not self.reference_date:
@@ -520,10 +534,12 @@ class Expense(Document):
 			f"| Payee: {self.payee or pi.supplier}"
 		)
 
-		# Set the allocated amount on the reference row
-		for ref in pe.references:
-			if ref.reference_name == self.purchase_invoice:
-				ref.allocated_amount = min(self.amount, ref.outstanding_amount)
+		# Set the allocated amount on the reference row. With an early-payment
+		# discount, keep core's discount-aware allocation.
+		if not pe.deductions:
+			for ref in pe.references:
+				if ref.reference_name == self.purchase_invoice:
+					ref.allocated_amount = min(self.amount, ref.outstanding_amount)
 
 		pe.insert(ignore_permissions=True)
 		pe.submit()
@@ -1306,21 +1322,34 @@ def mark_expense_check_returned(name):
 		frappe.throw(_("Only submitted Expenses can be marked returned."))
 	if exp.check_returned:
 		frappe.throw(_("{0} is already marked returned.").format(exp.name))
-	if exp.clearing_journal_entry:
+	# Cancel nulls this via on_cancel; keep the historical JE so returned
+	# direct-payment Expenses stay visible in Cheques in Transit.
+	historical_je = exp.journal_entry if exp.payment_type == "Direct Payment" else None
+	if exp.payment_entry:
+		# Break both back-links first: the returned PE and its clearing JE are
+		# linked from this Expense, and submitted back-links block cancellation.
+		frappe.db.set_value(
+			"Expense",
+			exp.name,
+			{"clearing_journal_entry": None, "payment_entry": None},
+			update_modified=False,
+		)
+		# PE return breaks its own clearing-JE link before cancelling both.
+		frappe.call(
+			"nbs_customization.controllers.payment_entry.mark_check_returned",
+			name=exp.payment_entry,
+		)
+	elif exp.clearing_journal_entry:
 		frappe.db.set_value("Expense", exp.name, "clearing_journal_entry", None, update_modified=False)
 		je_name = exp.clearing_journal_entry
 		if je_name and frappe.db.exists("Journal Entry", je_name):
 			je = frappe.get_doc("Journal Entry", je_name)
 			if je.docstatus == 1:
 				je.cancel()
-	# PE path: return underlying PE (which cancels its clearing JE + itself)
-	if exp.payment_entry:
-		frappe.call(
-			"nbs_customization.controllers.payment_entry.mark_check_returned",
-			name=exp.payment_entry,
-		)
 	# Option A: cancel the Expense itself (like PE)
 	exp.cancel()
+	if historical_je:
+		frappe.db.set_value("Expense", exp.name, "journal_entry", historical_je, update_modified=False)
 	frappe.db.set_value(
 		"Expense",
 		exp.name,

@@ -3,7 +3,7 @@
 
 import frappe
 from frappe.tests import IntegrationTestCase
-from frappe.utils import getdate, today
+from frappe.utils import flt, getdate, today
 
 
 class IntegrationTestExpense(IntegrationTestCase):
@@ -135,6 +135,102 @@ class IntegrationTestExpense(IntegrationTestCase):
 			if pi.docstatus == 1:
 				pi.cancel()
 			frappe.delete_doc("Purchase Invoice", pi.name, force=True)
+
+	def test_against_pi_with_early_payment_discount_keeps_pe_balanced(self):
+		from nbs_customization.tests.sales_doubles import ensure_discount_template, make_test_purchase_invoice
+
+		frappe.db.set_value("Company", self.COMPANY, "default_discount_account", "Write Off - _TC")
+		pi = make_test_purchase_invoice(
+			rate=1000,
+			qty=1,
+			payment_terms_template=ensure_discount_template(),
+		)
+		doc = self._base_expense(
+			payment_type="Against Purchase Invoice",
+			purchase_invoice=pi.name,
+			amount=1000,
+			reference_no="DISCOUNT-001",
+		)
+		doc.insert()
+		doc.submit()
+
+		pe = frappe.get_doc("Payment Entry", doc.payment_entry)
+		deductions = abs(sum(flt(d.amount) for d in pe.deductions))
+		self.assertEqual(deductions, 100)
+		self.assertEqual(flt(pe.paid_amount) + deductions, flt(pe.total_allocated_amount))
+		self.assertEqual(flt(pe.received_amount), flt(pe.paid_amount))
+
+		doc.cancel()
+		pi.reload()
+		self.assertEqual(flt(pi.outstanding_amount), 1000)
+
+	def test_against_pi_with_early_payment_discount_rejects_partial(self):
+		from nbs_customization.tests.sales_doubles import ensure_discount_template, make_test_purchase_invoice
+
+		frappe.db.set_value("Company", self.COMPANY, "default_discount_account", "Write Off - _TC")
+		pi = make_test_purchase_invoice(
+			rate=1000,
+			qty=1,
+			payment_terms_template=ensure_discount_template(),
+		)
+		doc = self._base_expense(
+			payment_type="Against Purchase Invoice",
+			purchase_invoice=pi.name,
+			amount=500,
+			reference_no="DISCOUNT-PARTIAL",
+		)
+		doc.insert()
+		with self.assertRaises(frappe.ValidationError):
+			doc.submit()
+
+	def test_against_pi_uses_selected_usd_bank_currency(self):
+		from nbs_customization.tests.sales_doubles import make_test_purchase_invoice
+
+		pi = make_test_purchase_invoice(
+			rate=100,
+			qty=1,
+			supplier="_Test Supplier USD",
+			currency="USD",
+			conversion_rate=80,
+			credit_to="_Test Payable USD - _TC",
+		)
+		self.assertEqual(flt(pi.outstanding_amount), 100)
+
+		frappe.get_doc(
+			{
+				"doctype": "Mode of Payment",
+				"mode_of_payment": "_Test USD Transfer",
+				"type": "Bank",
+				"enabled": 1,
+				"accounts": [{"company": self.COMPANY, "default_account": "_Test Bank USD - _TC"}],
+			}
+		).insert(ignore_if_duplicate=True)
+
+		doc = self._base_expense(
+			payment_type="Against Purchase Invoice",
+			purchase_invoice=pi.name,
+			amount=100,
+			mode_of_payment="_Test USD Transfer",
+			paid_from="_Test Bank USD - _TC",
+			reference_no="USD-001",
+		)
+		doc.insert()
+		doc.submit()
+
+		pe = frappe.get_doc("Payment Entry", doc.payment_entry)
+		self.assertEqual(pe.paid_from, "_Test Bank USD - _TC")
+		self.assertEqual(flt(pe.paid_amount), 100)
+		self.assertEqual(flt(pe.received_amount), 100)
+		self.assertNotEqual(flt(pe.source_exchange_rate), 1)
+		self.assertEqual(flt(pe.target_exchange_rate), flt(pe.source_exchange_rate))
+		self.assertEqual(flt(pe.total_allocated_amount), 100)
+
+		pi.reload()
+		self.assertEqual(flt(pi.outstanding_amount), 0)
+
+		doc.cancel()
+		pi.reload()
+		self.assertEqual(flt(pi.outstanding_amount), 100)
 
 	# ------------------------------------------------------------------ #
 	# Amount validation                                                    #

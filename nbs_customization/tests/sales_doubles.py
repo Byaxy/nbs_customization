@@ -37,6 +37,27 @@ def ensure_test_item(name="_Test Item"):
 	)
 
 
+def ensure_test_customer(name="_Test Customer"):
+	if frappe.db.exists("Customer", name):
+		return name
+	existing = frappe.db.get_value("Customer", {"customer_name": name}, "name")
+	if existing:
+		return existing
+	doc = frappe.get_doc(
+		{
+			"doctype": "Customer",
+			"customer_name": name,
+			"customer_type": "Company",
+			"customer_group": _pick("Customer Group", "Commercial")
+			or frappe.db.get_all("Customer Group", pluck="name")[0],
+			"territory": _pick("Territory", "Rest of the World")
+			or frappe.db.get_all("Territory", pluck="name")[0],
+		}
+	)
+	doc.insert(ignore_permissions=True)
+	return doc.name
+
+
 def ensure_test_supplier_group():
 	# ERPNext rejects group-type supplier groups, so the double needs a leaf.
 	name = "_Test Supplier Group"
@@ -52,19 +73,19 @@ def ensure_test_supplier_group():
 	return name
 
 
-def ensure_test_supplier():
+def ensure_test_supplier(name="_Test Supplier"):
 	# Supplier autoname reads the global supp_master_name default (Naming Series
 	# on this site) — flip it inside the test transaction (rolled back) so the
-	# literal "_Test Supplier" can exist.
-	if frappe.db.exists("Supplier", "_Test Supplier"):
-		return "_Test Supplier"
+	# literal name can exist.
+	if frappe.db.exists("Supplier", name):
+		return name
 	previous = frappe.defaults.get_global_default("supp_master_name")
 	try:
 		frappe.defaults.set_global_default("supp_master_name", "Supplier Name")
 		doc = frappe.get_doc(
 			{
 				"doctype": "Supplier",
-				"supplier_name": "_Test Supplier",
+				"supplier_name": name,
 				"supplier_group": ensure_test_supplier_group(),
 				"supplier_type": "Company",
 			}
@@ -76,6 +97,74 @@ def ensure_test_supplier():
 			frappe.defaults.set_global_default("supp_master_name", previous)
 
 
+def ensure_payment_term(name, **kwargs):
+	if frappe.db.exists("Payment Term", name):
+		return name
+	frappe.get_doc(
+		{
+			"doctype": "Payment Term",
+			"payment_term_name": name,
+			**kwargs,
+		}
+	).insert(ignore_permissions=True)
+	return name
+
+
+def ensure_instalment_template(name="_NBS Test Instalments"):
+	"""Two-term template: half due on invoice date, half due after 30 days."""
+	if frappe.db.exists("Payment Terms Template", name):
+		return name
+	terms = []
+	for idx, portion in enumerate((50, 50), 1):
+		term = ensure_payment_term(f"{name} Term {idx}")
+		terms.append(
+			{
+				"doctype": "Payment Terms Template Detail",
+				"payment_term": term,
+				"invoice_portion": portion,
+				"due_date_based_on": "Day(s) after invoice date",
+				"credit_days": 0 if idx == 1 else 30,
+			}
+		)
+	frappe.get_doc(
+		{
+			"doctype": "Payment Terms Template",
+			"template_name": name,
+			"allocate_payment_based_on_payment_terms": 1,
+			"terms": terms,
+		}
+	).insert(ignore_permissions=True)
+	return name
+
+
+def ensure_discount_template(name="_NBS Test Discount"):
+	"""One term with 10% early-payment discount, valid for one day."""
+	if frappe.db.exists("Payment Terms Template", name):
+		return name
+	term = ensure_payment_term(f"{name} Term")
+	frappe.get_doc(
+		{
+			"doctype": "Payment Terms Template",
+			"template_name": name,
+			"allocate_payment_based_on_payment_terms": 1,
+			"terms": [
+				{
+					"doctype": "Payment Terms Template Detail",
+					"payment_term": term,
+					"invoice_portion": 100,
+					"due_date_based_on": "Day(s) after invoice date",
+					"credit_days": 2,
+					"discount_type": "Percentage",
+					"discount": 10,
+					"discount_validity_based_on": "Day(s) after invoice date",
+					"discount_validity": 1,
+				}
+			],
+		}
+	).insert(ignore_permissions=True)
+	return name
+
+
 def ensure_mop_default(mode_of_payment, company, account):
 	# Prod locks paid_from to the MoP default — ensure it in-test (rolled back).
 	doc = frappe.get_doc("Mode of Payment", mode_of_payment)
@@ -85,7 +174,42 @@ def ensure_mop_default(mode_of_payment, company, account):
 			doc.save(ignore_permissions=True)
 
 
-def make_test_sales_invoice(*, posting_date, rate=100, qty=1, customer="_Test Customer"):
+def make_test_sales_order(*, qty=1, rate=100, customer="_Test Customer", item_code="_Test Item"):
+	item_code = ensure_test_item(item_code)
+	uom = frappe.db.get_value("Item", item_code, "stock_uom") or "Nos"
+	customer = ensure_test_customer(customer)
+	so = frappe.new_doc("Sales Order")
+	so.company = COMPANY
+	so.customer = customer
+	so.transaction_date = frappe.utils.today()
+	so.delivery_date = frappe.utils.today()
+	so.currency = frappe.db.get_value("Company", COMPANY, "default_currency") or "USD"
+	so.conversion_rate = 1
+	so.append(
+		"items",
+		{
+			"item_code": item_code,
+			"qty": qty,
+			"uom": uom,
+			"stock_uom": uom,
+			"conversion_factor": 1,
+			"rate": rate,
+			"warehouse": _pick("Warehouse", "_Test Warehouse - _TC", company=COMPANY, is_group=0),
+		},
+	)
+	so.insert(ignore_permissions=True)
+	so.submit()
+	return so
+
+
+def make_test_sales_invoice(
+	*,
+	posting_date,
+	rate=100,
+	qty=1,
+	customer="_Test Customer",
+	payment_terms_template=None,
+):
 	# Backdated posting needs an explicit timestamp (core resets it otherwise).
 	# Site mandates SO links on SI items, so every double ships with its order.
 	item_code = ensure_test_item()
@@ -131,6 +255,8 @@ def make_test_sales_invoice(*, posting_date, rate=100, qty=1, customer="_Test Cu
 	si.debit_to = _pick("Account", "Debtors - _TC", company=COMPANY, account_type="Receivable")
 	si.currency = frappe.db.get_value("Company", COMPANY, "default_currency") or "USD"
 	si.conversion_rate = 1
+	if payment_terms_template:
+		si.payment_terms_template = payment_terms_template
 	si.append(
 		"items",
 		{
@@ -161,22 +287,35 @@ def make_test_sales_invoice(*, posting_date, rate=100, qty=1, customer="_Test Cu
 	return si
 
 
-def make_test_purchase_invoice():
+def make_test_purchase_invoice(
+	*,
+	qty=5,
+	rate=50,
+	supplier="_Test Supplier",
+	currency="INR",
+	conversion_rate=1,
+	credit_to=None,
+	payment_terms_template=None,
+):
 	pi = frappe.new_doc("Purchase Invoice")
 	pi.posting_date = frappe.utils.today()
 	pi.set_posting_time = 1
 	pi.company = COMPANY
-	pi.supplier = ensure_test_supplier()
-	pi.currency = "INR"
-	pi.conversion_rate = 1
+	pi.supplier = ensure_test_supplier(supplier)
+	pi.currency = currency
+	pi.conversion_rate = conversion_rate
+	if credit_to:
+		pi.credit_to = credit_to
+	if payment_terms_template:
+		pi.payment_terms_template = payment_terms_template
 	pi.append(
 		"items",
 		{
 			"item_code": ensure_test_item(),
 			"warehouse": _pick("Warehouse", "_Test Warehouse - _TC", company=COMPANY, is_group=0),
-			"qty": 5,
-			"rate": 50,
-			"price_list_rate": 50,
+			"qty": qty,
+			"rate": rate,
+			"price_list_rate": rate,
 			"expense_account": _pick(
 				"Account",
 				"Cost of Goods Sold - _TC",
@@ -192,6 +331,30 @@ def make_test_purchase_invoice():
 	pi.insert(ignore_permissions=True)
 	pi.submit()
 	return pi
+
+
+def make_test_purchase_order(*, qty=1, rate=100, supplier="_Test Supplier", item_code="_Test Item"):
+	item_code = ensure_test_item(item_code)
+	po = frappe.new_doc("Purchase Order")
+	po.company = COMPANY
+	po.supplier = ensure_test_supplier(supplier)
+	po.transaction_date = frappe.utils.today()
+	po.schedule_date = frappe.utils.today()
+	po.currency = "INR"
+	po.conversion_rate = 1
+	po.append(
+		"items",
+		{
+			"item_code": item_code,
+			"qty": qty,
+			"rate": rate,
+			"schedule_date": frappe.utils.today(),
+			"warehouse": _pick("Warehouse", "_Test Warehouse - _TC", company=COMPANY, is_group=0),
+		},
+	)
+	po.insert(ignore_permissions=True)
+	po.submit()
+	return po
 
 
 def ensure_test_service_item(name="_Test Service Item"):
