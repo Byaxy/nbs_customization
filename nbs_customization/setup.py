@@ -112,18 +112,11 @@ NBS_SIDEBAR_PLACEMENTS = {
 		),
 		("Daily Income & Expense", "daily_income_expense", "Page", "bar-chart", "Revenue Share Statement"),
 		(
-			"Daily Income & Expense Report",
-			"Daily Income and Expense",
-			"Report",
-			"bar-chart",
-			"Daily Income & Expense",
-		),
-		(
 			"Cheques in Transit",
 			"Cheques in Transit",
 			"Report",
 			"banknote",
-			"Daily Income & Expense Report",
+			"Daily Income & Expense",
 		),
 		("Commission Payout", "Commission Payout", "DocType", "banknote-check", "Payment Entry"),
 		("Expense Tax", "Expense Tax", "DocType", "scale", "Tax Withholding Category"),
@@ -156,6 +149,7 @@ NBS_RETIRED_LABELS = {
 	"Worksheet Fee Allocation",
 	"Contract Fee Allocation",
 	"Contract Volume Declaration",
+	"Daily Income & Expense Report",
 }
 
 # Every label this app owns per module, including retired rows and section

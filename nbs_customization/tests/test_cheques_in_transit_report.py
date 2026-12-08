@@ -4,6 +4,7 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from nbs_customization.controllers.check_clearing import get_cheques_in_transit_accounts
 from nbs_customization.nbs_customization.report.cheques_in_transit.cheques_in_transit import (
 	_returned_gl_condition,
 	_returned_sources,
@@ -83,6 +84,7 @@ class TestChequesInTransitReport(IntegrationTestCase):
 		open_out = _make_check_pe("Pay", reference_no="OPEN-OUT")
 		cleared = _make_check_pe("Receive", reference_no="CLEARED-IN")
 		self._clear(cleared)
+		cleared.reload()
 		returned = _make_check_pe("Pay", reference_no="RETURNED-OUT")
 		self._return(returned)
 
@@ -92,10 +94,13 @@ class TestChequesInTransitReport(IntegrationTestCase):
 		self.assertIn(open_out.name, names)
 		self.assertNotIn(cleared.name, names)
 		self.assertNotIn(returned.name, names)
+		self.assertNotIn(cleared.clearing_journal_entry, names)
+		self.assertFalse(any(row["source_doctype"] == "Journal Entry" for row in rows))
 
 		_columns, rows = execute({"company": COMPANY, "include_cleared": 1})
 		cleared_row = next(row for row in rows if row["name"] == cleared.name)
 		self.assertEqual(cleared_row["status"], "Cleared")
+		self.assertNotIn(cleared.clearing_journal_entry, {row["name"] for row in rows})
 
 		_columns, rows = execute({"company": COMPANY, "include_returned": 1})
 		returned_row = next(row for row in rows if row["name"] == returned.name)
@@ -112,6 +117,15 @@ class TestChequesInTransitReport(IntegrationTestCase):
 		_columns, rows = execute({"company": COMPANY, "account": inward})
 		self.assertTrue(rows)
 		self.assertTrue(all(row["clearing_account"] == inward for row in rows))
+
+	def test_clearing_accounts_are_company_scoped(self):
+		accounts = get_cheques_in_transit_accounts(COMPANY)
+		self.assertTrue(accounts)
+		for account in accounts:
+			self.assertEqual(
+				frappe.db.get_value("Account", account.name, "company"),
+				COMPANY,
+			)
 
 	def test_report_amount_ties_to_clearing_gl(self):
 		pe = _make_check_pe("Receive", amount=1234.0, reference_no="GL-TIE")

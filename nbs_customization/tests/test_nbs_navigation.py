@@ -62,7 +62,6 @@ class TestNBSNavigation(IntegrationTestCase):
 			("DocType", "Instrument Placement Contract"): "Assets",
 			("DocType", "Desk Theme"): "Setup",
 			("Report", "Cheques in Transit"): "Accounts",
-			("Report", "Daily Income and Expense"): "Accounts",
 			("Report", "Item Pricing Tier Lookup"): "Selling",
 			("Page", "daily_income_expense"): "Accounts",
 		}

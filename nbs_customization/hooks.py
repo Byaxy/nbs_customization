@@ -65,7 +65,9 @@ web_include_js = "/assets/nbs_customization/js/nbs_theme.js"
 # webform_include_css = {"doctype": "public/css/doctype.css"}
 
 # include js in page
-# page_js = {"page" : "public/js/file.js"}
+page_js = {
+	"daily_income_expense": "public/js/daily_income_expense_account_movements.js",
+}
 
 # include js in doctype views
 # doctype_js = {"doctype" : "public/js/doctype.js"}

@@ -8,6 +8,8 @@ from frappe import _
 from frappe.desk.reportview import build_match_conditions
 from frappe.utils import getdate
 
+from nbs_customization.controllers.check_clearing import get_cheques_in_transit_accounts
+
 
 def execute(filters=None):
 	filters = frappe._dict(filters or {})
@@ -199,31 +201,15 @@ def _get_clearing_accounts(filters):
 			# filter empty strings
 			accounts = [a for a in accounts if a]
 			if accounts:
-				return accounts
-	# Otherwise fetch all clearing accounts for Check MOPs
-	rows = frappe.db.get_all(
-		"Mode of Payment",
-		filters={"is_check": 1},
-		fields=["clearing_account_inward", "clearing_account_outward"],
-	)
-	clearing = set()
-	for r in rows:
-		if r.get("clearing_account_inward"):
-			clearing.add(r.clearing_account_inward)
-		if r.get("clearing_account_outward"):
-			clearing.add(r.clearing_account_outward)
-	# Fallback via setup helper per company if MOP not yet configured
-	if not clearing and filters.get("company"):
-		try:
-			from nbs_customization.setup import _account_for
+				return sorted(
+					frappe.get_all(
+						"Account",
+						filters={"company": filters.company, "name": ("in", tuple(accounts))},
+						pluck="name",
+					)
+				)
 
-			for name in ("Cheques in Transit - Inward", "Cheques in Transit - Outward"):
-				acc = _account_for(filters.company, name)
-				if acc:
-					clearing.add(acc)
-		except Exception:
-			pass
-	return sorted(clearing)
+	return sorted(row.name for row in get_cheques_in_transit_accounts(filters.company))
 
 
 def _has_expense_check():
@@ -483,6 +469,15 @@ def build_data(filters):
 		if not include_cleared and is_cleared:
 			continue
 		if not include_returned and is_returned:
+			continue
+
+		# Clearing JEs move a cheque; they are not a separate cheque row.
+		if not (
+			r.get("pe_name")
+			or r.get("exp_name")
+			or r.get("cp_name")
+			or r.get("voucher_type") == "Payment Entry"
+		):
 			continue
 
 		# Payment type / direction filter

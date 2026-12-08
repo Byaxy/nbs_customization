@@ -17,42 +17,6 @@
 	margin-bottom: 0;
 }
 
-.daily-ie-cards {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 16px;
-	margin-bottom: 28px;
-}
-
-.daily-ie-card {
-	flex: 1 1 200px;
-	min-width: 200px;
-	padding: 16px;
-	border: 1px solid var(--border-color, #d1d8dd);
-	border-left-width: 4px;
-	border-radius: 8px;
-	background: var(--control-bg, #f4f5f6);
-}
-
-.daily-ie-card-label {
-	font-size: 12px;
-	font-weight: 600;
-	color: var(--text-muted, #8d99a6);
-	text-transform: uppercase;
-	letter-spacing: 0.4px;
-	margin-bottom: 8px;
-}
-
-.daily-ie-card-value {
-	font-size: 1.6rem;
-	font-weight: 700;
-	line-height: 1.2;
-}
-
-.daily-ie-cash {
-	color: var(--nbs-table-header-bg, #001b52);
-}
-
 .daily-ie-section {
 	margin-bottom: 28px;
 }
@@ -95,4 +59,821 @@
 	font-weight: 700;
 	background: var(--control-bg, #f4f5f6) !important;
 	border-top: 2px solid var(--nbs-table-header-bg, #001b52) !important;
+}
+
+/* Cash & Bank balance table additions */
+
+.daily-ie-hint {
+	margin: -4px 0 10px;
+	font-size: 13px;
+	color: var(--text-muted, #6b7280);
+}
+
+.daily-ie-table-wrap.daily-ie-table-scroll {
+	overflow-x: auto;
+}
+
+.daily-ie-balances-table {
+	min-width: 900px;
+}
+
+.daily-ie-account-row {
+	cursor: pointer;
+}
+
+.daily-ie-table.daily-ie-balances-table tbody tr:nth-child(even) {
+	background-color: transparent !important;
+}
+
+.daily-ie-account-row:not(.is-active):hover,
+.daily-ie-account-row:not(.is-active):hover td {
+	background-color: var(--nbs-table-row-hover-bg, #dbeafe) !important;
+}
+
+.daily-ie-balances-table .daily-ie-account-row,
+.daily-ie-balances-table .daily-ie-account-row:hover,
+.daily-ie-balances-table .daily-ie-account-row:hover td {
+	cursor: pointer;
+}
+
+.daily-ie-account-row.is-active td {
+	background: #e8efff;
+}
+
+.daily-ie-account-row.is-active .daily-ie-account-name {
+	font-weight: 600;
+	color: #0b1f4d;
+}
+
+.daily-ie-account-row:focus-visible {
+	outline: 2px solid #0b1f4d;
+	outline-offset: -2px;
+}
+
+.daily-ie-account-name {
+	color: #111827;
+}
+
+.daily-ie-money-in,
+.diem-in {
+	color: #15803d;
+}
+
+.daily-ie-money-out,
+.diem-out {
+	color: #b91c1c;
+}
+
+.daily-ie-badge {
+	display: inline-flex;
+	align-items: center;
+	font-size: 11px;
+	font-weight: 600;
+	padding: 3px 8px;
+	border-radius: 999px;
+	margin-left: 10px;
+	white-space: nowrap;
+	vertical-align: middle;
+}
+
+.daily-ie-badge-cit {
+	background: #fef3c7;
+	color: #92400e;
+}
+
+.daily-ie-badge-viewing {
+	background: #0b1f4d;
+	color: #ffffff;
+}
+
+.daily-ie-grand td {
+	background: #0b1f4d !important;
+	color: #ffffff !important;
+	font-weight: 700;
+	border-top: 2px solid #0b1f4d !important;
+}
+
+.daily-ie-grand .daily-ie-money-in {
+	color: #bbf7d0 !important;
+}
+
+.daily-ie-grand .daily-ie-money-out {
+	color: #fecaca !important;
+}
+
+.diem-hidden {
+	display: none !important;
+}
+
+/* Account Movements section */
+
+.diem-section {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	margin-bottom: 28px;
+}
+
+.diem-head {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.diem-head h2 {
+	margin: 0;
+	font-size: 19px;
+	font-weight: 600;
+	color: #111827;
+}
+
+.diem-head p {
+	margin: 0;
+	font-size: 13px;
+	color: #4b5563;
+}
+
+.diem-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.diem-tab {
+	font: inherit;
+	font-size: 14px;
+	font-weight: 500;
+	min-height: 44px;
+	padding: 0 16px;
+	border-radius: 8px;
+	border: 1px solid #d1d5db;
+	background: #ffffff;
+	color: #1f2937;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.diem-tab.is-active {
+	font-weight: 600;
+	border-color: #0b1f4d;
+	background: #0b1f4d;
+	color: #ffffff;
+}
+
+.diem-tab-count {
+	font-size: 12px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: #e5e7eb;
+	color: #374151;
+}
+
+.diem-tab.is-active .diem-tab-count {
+	background: #ffffff;
+	color: #0b1f4d;
+}
+
+.diem-cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+	gap: 12px;
+}
+
+.diem-card {
+	background: #ffffff;
+	border: 1px solid #e5e7eb;
+	border-radius: 10px;
+	padding: 16px 18px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+
+.diem-card-label {
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+	color: #4b5563;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.diem-card-value {
+	font-size: 22px;
+	font-weight: 700;
+	line-height: 1.2;
+	color: #111827;
+	word-break: break-word;
+}
+
+.diem-card-note {
+	font-size: 12px;
+	color: #4b5563;
+}
+
+.diem-card-in .diem-card-value {
+	color: #15803d;
+}
+
+.diem-card-out .diem-card-value {
+	color: #b91c1c;
+}
+
+.diem-card-transfer {
+	background: #eef0ff;
+	border-color: #c7cdfa;
+}
+
+.diem-card-transfer .diem-card-label,
+.diem-card-transfer .diem-card-note {
+	color: #3730a3;
+}
+
+.diem-card-transfer .diem-card-value {
+	color: #1e1b4b;
+}
+
+.diem-card-cf {
+	background: #0b1f4d;
+	border-color: #0b1f4d;
+}
+
+.diem-card-cf .diem-card-label {
+	color: #c7d2fe;
+}
+
+.diem-card-cf .diem-card-value {
+	color: #ffffff;
+}
+
+.diem-card-cf .diem-card-note {
+	color: #c7d2fe;
+}
+
+.diem-toolbar {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.diem-pills {
+	display: flex;
+	flex-wrap: wrap;
+	background: #e5e7eb;
+	border-radius: 8px;
+	padding: 3px;
+	gap: 2px;
+}
+
+.diem-pill {
+	font: inherit;
+	font-size: 13px;
+	font-weight: 500;
+	min-height: 38px;
+	padding: 0 14px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: #374151;
+	cursor: pointer;
+}
+
+.diem-pill.is-active {
+	font-weight: 600;
+	background: #ffffff;
+	color: #0b1f4d;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.diem-actions {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.diem-action {
+	font: inherit;
+	font-size: 13px;
+	font-weight: 500;
+	min-height: 44px;
+	padding: 0 14px;
+	border-radius: 8px;
+	border: 1px solid #d1d5db;
+	background: #ffffff;
+	color: #1f2937;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.diem-table-card {
+	background: #ffffff;
+	border-radius: 10px;
+	border: 1px solid #e5e7eb;
+	overflow: hidden;
+}
+
+.diem-table-scroll {
+	overflow-x: auto;
+}
+
+.diem-table {
+	width: 100%;
+	min-width: 1180px;
+	border-collapse: collapse;
+	font-size: 14px;
+}
+
+.diem-table thead th {
+	background: #0b1f4d;
+	color: #ffffff;
+	font-size: 13px;
+	font-weight: 600;
+	padding: 13px 20px;
+	text-align: left;
+	white-space: nowrap;
+}
+
+.diem-table thead th.text-right {
+	text-align: right;
+}
+
+.diem-table tbody td {
+	padding: 8px 20px;
+	border-bottom: 1px solid #f0f1f3;
+	vertical-align: middle;
+	color: #111827;
+}
+
+.diem-table tbody td.text-right {
+	text-align: right;
+}
+
+.diem-date {
+	color: #4b5563;
+	white-space: nowrap;
+}
+
+.diem-account {
+	font-size: 13px;
+	color: #374151;
+}
+
+.diem-voucher a,
+.diem-ref-list a {
+	color: #0b1f4d;
+	text-decoration: none;
+	font-weight: 500;
+}
+
+.diem-voucher a:hover,
+.diem-ref-list a:hover {
+	text-decoration: underline;
+}
+
+.diem-type {
+	font-size: 13px;
+	color: #4b5563;
+}
+
+.diem-description {
+	font-size: 13px;
+	line-height: 1.4;
+}
+
+.diem-muted {
+	color: #6b7280;
+}
+
+.diem-ref-list {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	color: #4b5563;
+}
+
+.diem-balance {
+	font-weight: 500;
+}
+
+.diem-bf-row td {
+	background: #f9fafb;
+	color: #374151;
+	font-weight: 600;
+	border-bottom: 1px solid #e5e7eb;
+}
+
+.diem-day-row td {
+	background: #eef2f9;
+	border-bottom: 1px solid #dbe3f0;
+	font-size: 13px;
+	padding: 0 20px;
+	height: 40px;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.diem-day-label {
+	font-weight: 600;
+	color: #0b1f4d;
+}
+
+.diem-day-stats {
+	color: #374151;
+}
+
+.diem-day-stats strong {
+	color: #111827;
+}
+
+.diem-day-stats .diem-in {
+	color: #15803d;
+}
+
+.diem-day-stats .diem-out {
+	color: #b91c1c;
+}
+
+.diem-movement-row.is-transfer td {
+	background: #f7f7ff;
+}
+
+.diem-transfer-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 12px;
+	font-weight: 600;
+	background: #e0e7ff;
+	color: #3730a3;
+	padding: 4px 9px;
+	border-radius: 999px;
+	white-space: nowrap;
+}
+
+.diem-transfer-party {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.diem-transfer-dir {
+	font-size: 12px;
+	font-weight: 600;
+	color: #3730a3;
+}
+
+.diem-empty td {
+	padding: 36px 20px;
+	text-align: center;
+	color: #4b5563;
+	font-size: 14px;
+}
+
+.diem-totals-row td {
+	background: #f3f4f6;
+	border-top: 2px solid #0b1f4d;
+	font-weight: 700;
+}
+
+@media (max-width: 700px) {
+	.diem-toolbar {
+		align-items: stretch;
+	}
+
+	.diem-actions {
+		width: 100%;
+	}
+
+	.diem-card-value {
+		font-size: 19px;
+	}
+}
+
+@media print {
+	@page {
+		size: A4 landscape;
+		margin: 8mm;
+	}
+
+	.navbar,
+	.page-head,
+	.daily-ie-filters,
+	.daily-ie-section,
+	.diem-tabs,
+	.diem-toolbar {
+		display: none !important;
+	}
+
+	.diem-section {
+		margin: 0;
+		gap: 12px;
+	}
+
+	.diem-table-card {
+		border-color: #d1d5db;
+		overflow: visible;
+	}
+
+	.diem-table-scroll {
+		overflow: visible !important;
+	}
+
+	.diem-table {
+		table-layout: auto !important;
+		width: 100% !important;
+		min-width: 0 !important;
+		font-size: 8.5px;
+	}
+
+	.diem-table col {
+		width: auto !important;
+	}
+
+	.diem-table thead {
+		display: table-header-group;
+	}
+
+	.diem-table tr {
+		break-inside: avoid;
+	}
+
+	.diem-table thead th,
+	.diem-table tbody td {
+		padding: 3px 4px;
+		white-space: normal;
+	}
+
+	.diem-date,
+	.diem-voucher,
+	.diem-type,
+	.diem-balance,
+	.diem-in,
+	.diem-out {
+		white-space: nowrap !important;
+	}
+
+	.diem-voucher a {
+		overflow: visible;
+		text-overflow: clip;
+	}
+
+	.diem-cards {
+		grid-template-columns: repeat(5, 1fr) !important;
+	}
+
+	.diem-day-row td {
+		display: table-cell;
+		padding: 6px 8px;
+	}
+
+	.diem-day-stats {
+		float: right;
+	}
+
+	.diem-card {
+		padding: 10px 12px;
+	}
+
+	.diem-card-value {
+		font-size: 16px;
+	}
+
+	* {
+		-webkit-print-color-adjust: exact;
+		print-color-adjust: exact;
+	}
+}
+
+.daily-ie-balances-table th,
+.daily-ie-balances-table td.text-right {
+	white-space: nowrap;
+}
+
+.diem-table {
+	table-layout: fixed;
+}
+
+.diem-date,
+.diem-voucher,
+.diem-type,
+.diem-balance,
+.diem-bf-row td,
+.diem-totals-row td {
+	white-space: nowrap;
+}
+
+.diem-voucher a {
+	display: inline-block;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	vertical-align: bottom;
+}
+
+.diem-party,
+.diem-description {
+	overflow-wrap: anywhere;
+}
+
+.diem-day-row td {
+	padding: 0 20px;
+	height: auto;
+	display: table-cell;
+}
+
+.diem-day-inner {
+	display: flex;
+	position: sticky;
+	left: 0;
+	justify-content: flex-start;
+	align-items: center;
+	gap: 20px;
+	flex-wrap: wrap;
+	min-height: 40px;
+	width: max-content;
+	max-width: 100%;
+}
+
+@media print {
+	.diem-day-row td {
+		padding: 6px 8px;
+	}
+
+	.diem-day-inner {
+		position: static;
+		min-height: 0;
+		width: auto;
+	}
+}
+
+/* Amount readability and horizontal scrolling */
+
+.diem-table tbody td.diem-in,
+.diem-day-stats .diem-in {
+	color: #15803d;
+}
+
+.diem-table tbody td.diem-out,
+.diem-day-stats .diem-out {
+	color: #b91c1c;
+}
+
+.diem-table tbody td.diem-in,
+.diem-table tbody td.diem-out,
+.diem-table tbody td.diem-balance,
+.diem-totals-row td,
+.diem-bf-row td.diem-balance,
+.diem-day-stats strong {
+	font-variant-numeric: tabular-nums;
+	font-feature-settings: "tnum" 1;
+}
+
+.diem-table tbody td.diem-in,
+.diem-table tbody td.diem-out,
+.diem-table tbody td.diem-balance {
+	white-space: nowrap;
+}
+
+.diem-table-scroll {
+	max-width: 100%;
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+	scrollbar-width: thin;
+	scrollbar-color: #9aa7c7 #eef0f4;
+}
+
+.diem-table-scroll::-webkit-scrollbar {
+	height: 10px;
+}
+
+.diem-table-scroll::-webkit-scrollbar-track {
+	background: #eef0f4;
+}
+
+.diem-table-scroll::-webkit-scrollbar-thumb {
+	background: #9aa7c7;
+	border-radius: 999px;
+}
+
+.diem-table-scroll::-webkit-scrollbar-thumb:hover {
+	background: #7f8db3;
+}
+
+/* CIT brought-forward disclosure */
+
+.diem-bf-toggle {
+	font: inherit;
+	font-weight: 600;
+	color: #0b1f4d;
+	background: transparent;
+	border: 0;
+	padding: 0;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.diem-bf-toggle svg {
+	transition: transform 0.15s ease;
+}
+
+.diem-bf-toggle.is-open svg {
+	transform: rotate(90deg);
+}
+
+.diem-table tbody tr.diem-bf-details-row > td {
+	padding: 0 20px 14px !important;
+	background: #f9fafb !important;
+	border-bottom: 1px solid #e5e7eb;
+}
+
+.diem-bf-details {
+	padding-top: 4px;
+}
+
+.diem-bf-details .diem-bf-cheques {
+	width: min(800px, 100%);
+	border-collapse: collapse;
+	font-size: 11px;
+}
+
+.diem-bf-details .diem-bf-cheques th {
+	background: #eef2f9;
+	color: #374151;
+	font-weight: 600;
+	text-align: left;
+	padding: 6px 6px;
+	white-space: nowrap;
+}
+
+.diem-bf-details .diem-bf-cheques td {
+	color: #111827;
+	padding: 6px 6px;
+	border-bottom: 1px solid #e5e7eb;
+}
+
+.diem-bf-details .diem-bf-cheques th.text-right,
+.diem-bf-details .diem-bf-cheques td.text-right {
+	text-align: right;
+}
+
+.diem-bf-details .diem-bf-cheques td.diem-in {
+	color: #15803d;
+}
+
+.diem-bf-details .diem-bf-cheques td.diem-out {
+	color: #b91c1c;
+}
+
+.diem-bf-details .diem-bf-cheques a {
+	color: #0b1f4d;
+	text-decoration: none;
+	font-weight: 500;
+}
+
+.diem-bf-details .diem-bf-cheques a:hover {
+	text-decoration: underline;
+}
+
+.diem-bf-total {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-top: 10px;
+	max-width: 560px;
+	font-size: 12px;
+	color: #374151;
+}
+
+.diem-bf-total-line {
+	display: flex;
+	justify-content: space-between;
+	gap: 16px;
+}
+
+.diem-bf-total-line strong {
+	color: #111827;
+}
+
+.diem-bf-total-line.is-total {
+	font-weight: 700;
+	border-top: 1px solid #d1d5db;
+	padding-top: 5px;
+}
+
+.diem-bf-total-line.is-total strong {
+	color: #0b1f4d;
 }
