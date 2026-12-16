@@ -473,6 +473,7 @@ doc_events = {
 			"nbs_customization.stock.consumption.before_validate",
 			"nbs_customization.stock.opened_packs.before_validate",
 		],
+		"before_update_after_submit": "nbs_customization.controllers.stock_entry.validate_linked_trial_update",
 		"validate": [
 			"nbs_customization.controllers.validations.stock.validate_unique_item_batch",
 			"nbs_customization.stock.consumption.validate",

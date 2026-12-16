@@ -105,6 +105,13 @@ def _validate_rows(doc, source_row, output_row):
 	if flt(output_row.qty) <= 0:
 		frappe.throw(_("Opened quantity must be greater than zero."))
 
+	pack_uom = get_pack_uom(source_row.item_code)
+	source_uom = source_row.uom or pack_uom
+	if source_uom != pack_uom:
+		frappe.throw(_("Open Pack source UOM must be the Item's Pack UOM {0}.").format(frappe.bold(pack_uom)))
+	if flt(source_row.qty) != 1:
+		frappe.throw(_("Open Pack must open exactly one sealed pack."))
+
 	batches = get_row_batches(source_row)
 	if len(batches) != 1:
 		frappe.throw(_("Select exactly one sealed batch on the source row."))
@@ -121,7 +128,6 @@ def _validate_rows(doc, source_row, output_row):
 	if output_row.get("serial_and_batch_bundle") or output_row.get("batch_no"):
 		frappe.throw(_("Leave the opened row batch empty. The system creates it on submit."))
 
-	source_uom = source_row.uom or get_pack_uom(source_row.item_code)
 	output_uom = output_row.uom or get_default_opened_uom(output_row.item_code)
 	output_row.uom = output_uom
 	if source_uom == output_uom:

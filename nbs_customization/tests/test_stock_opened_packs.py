@@ -201,6 +201,42 @@ class TestOpenedPacks(IntegrationTestCase):
 		second = self._open_pack(item, sealed_batch, qty=25)
 		self.assertEqual(second.items[1].batch_no, f"{sealed_batch}-02")
 
+	def test_open_pack_rejects_multiple_packs_or_non_pack_uom(self):
+		item = self._make_item("_TST-OP7")
+		sealed_batch = self._make_batch(item, "SEALED-OP7", add_days(today(), 60))
+		self._receive_sealed(item, sealed_batch, qty=2, rate=250)
+
+		for source_qty, source_uom, expected in (
+			(2, PACK_UOM, "exactly one sealed pack"),
+			(1, SUB_UOM, "Pack UOM"),
+		):
+			se = frappe.get_doc(
+				{
+					"doctype": "Stock Entry",
+					"stock_entry_type": "Open Pack",
+					"company": COMPANY,
+					"items": [
+						{
+							"item_code": item,
+							"qty": source_qty,
+							"uom": source_uom,
+							"s_warehouse": WAREHOUSE,
+							"batch_no": sealed_batch,
+							"use_serial_batch_fields": 1,
+						},
+						{
+							"item_code": item,
+							"qty": 25,
+							"uom": SUB_UOM,
+							"t_warehouse": self.opened_warehouse,
+						},
+					],
+				}
+			)
+			with self.assertRaises(frappe.ValidationError) as context:
+				se.insert(ignore_permissions=True)
+			self.assertIn(expected, str(context.exception))
+
 	# ------------------------------------------------------------------
 	# Helpers
 	# ------------------------------------------------------------------

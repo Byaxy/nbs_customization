@@ -91,11 +91,49 @@ class TestStockConsumptionWrapper(IntegrationTestCase):
 			"Free Trial Issue", "Customer trial", item, 5, pack.opened_batch, customer=customer.name
 		)
 		self.assertEqual(trial.trial_outcome, "Pending")
+		stock_entry = frappe.get_doc("Stock Entry", trial.stock_entry)
+		self.assertEqual(stock_entry.custom_trial_outcome, "Pending")
+
 		trial.reload()
 		trial.trial_outcome = "Converted"
 		trial.save(ignore_permissions=True)
 		trial.reload()
+		stock_entry.reload()
 		self.assertEqual(trial.trial_outcome, "Converted")
+		self.assertEqual(stock_entry.custom_trial_outcome, "Converted")
+
+		stock_entry.custom_trial_outcome = "Declined"
+		with self.assertRaises(frappe.ValidationError):
+			stock_entry.save(ignore_permissions=True)
+		stock_entry.reload()
+		self.assertEqual(stock_entry.custom_trial_outcome, "Converted")
+
+	def test_duplicate_clears_generated_fields_and_allows_delete(self):
+		item, pack, customer = self._setup_opened("_TST-WRP2D")
+		trial = self._issue(
+			"Free Trial Issue", "Customer trial", item, 5, pack.opened_batch, customer=customer.name
+		)
+		duplicate = frappe.copy_doc(trial, ignore_no_copy=False)
+		duplicate.docstatus = 0
+		self.assertIsNone(duplicate.stock_entry)
+		self.assertIsNone(duplicate.stock_entry_date)
+		self.assertIsNone(duplicate.opened_batch)
+		self.assertIsNone(duplicate.total_qty)
+		self.assertIsNone(duplicate.total_value)
+		self.assertIsNone(duplicate.items[0].valuation_rate)
+		self.assertIsNone(duplicate.items[0].stock_qty)
+		self.assertIsNone(duplicate.items[0].amount)
+
+		duplicate.insert(ignore_permissions=True)
+		self.assertIsNone(duplicate.stock_entry)
+		self.assertEqual(duplicate.stock_entry_status, "Not Created")
+		self.assertIsNone(duplicate.opened_batch)
+
+		duplicate.delete()
+		self.assertFalse(frappe.db.exists("Stock Consumption", duplicate.name))
+		trial.reload()
+		self.assertEqual(trial.docstatus, 1)
+		self.assertEqual(frappe.db.get_value("Stock Entry", trial.stock_entry, "docstatus"), 1)
 
 	def test_converted_sales_order_must_match_customer_and_be_submitted(self):
 		item, pack, customer = self._setup_opened("_TST-WRP9")
@@ -112,6 +150,10 @@ class TestStockConsumptionWrapper(IntegrationTestCase):
 		trial.save(ignore_permissions=True)
 		trial.reload()
 		self.assertEqual(trial.converted_sales_order, sales_order)
+		self.assertEqual(
+			frappe.db.get_value("Stock Entry", trial.stock_entry, "custom_converted_sales_order"),
+			sales_order,
+		)
 
 		for invalid_sales_order in (other_sales_order, draft_sales_order):
 			trial.reload()
@@ -149,8 +191,9 @@ class TestStockConsumptionWrapper(IntegrationTestCase):
 			"Free Trial Issue", "Customer trial", item, 5, pack.opened_batch, customer=_customer.name
 		)
 		se = frappe.get_doc("Stock Entry", trial.stock_entry)
-		with self.assertRaises(frappe.ValidationError):
+		with self.assertRaises(frappe.ValidationError) as context:
 			se.cancel()
+		self.assertIn(trial.name, str(context.exception))
 
 		trial.reload()
 		trial.cancel()
@@ -343,6 +386,60 @@ class TestStockConsumptionWrapper(IntegrationTestCase):
 		trial.cancel()
 		self.assertEqual(trial.docstatus, 2)
 		self.assertEqual(frappe.db.get_value("Stock Entry", trial.stock_entry, "docstatus"), 2)
+
+	def test_form_helpers_require_permissions(self):
+		from nbs_customization.nbs_customization.doctype.stock_consumption.stock_consumption import (
+			get_batches_with_stock,
+			get_consumption_defaults,
+			get_items_with_stock,
+		)
+
+		item, _pack, _customer = self._setup_opened("_TST-WRP12")
+		try:
+			frappe.set_user("Guest")
+			with self.assertRaises(frappe.PermissionError):
+				get_items_with_stock("Item", "", "name", 0, 20, {"warehouse": self.opened_warehouse})
+			with self.assertRaises(frappe.PermissionError):
+				get_batches_with_stock(
+					"Batch",
+					"",
+					"name",
+					0,
+					20,
+					{"item_code": item, "warehouse": self.opened_warehouse},
+				)
+			with self.assertRaises(frappe.PermissionError):
+				get_consumption_defaults(item, self.opened_warehouse)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_cancellation_error_does_not_reveal_wrapper_without_read_access(self):
+		from nbs_customization.controllers.stock_entry import (
+			_throw_direct_stock_consumption_cancel_error,
+			cancel_all_linked_docs,
+		)
+
+		item, pack, customer = self._setup_opened("_TST-WRP13")
+		trial = self._issue(
+			"Free Trial Issue", "Customer trial", item, 1, pack.opened_batch, customer=customer.name
+		)
+		try:
+			frappe.set_user("Guest")
+			with self.assertRaises(frappe.ValidationError) as context:
+				_throw_direct_stock_consumption_cancel_error(trial.name)
+			message = str(context.exception)
+			self.assertNotIn(trial.name, message)
+			self.assertIn("created by Stock Consumption", message)
+
+			with self.assertRaises(frappe.PermissionError) as context:
+				cancel_all_linked_docs(
+					docs=None,
+					root_doctype="Stock Entry",
+					root_name=trial.stock_entry,
+				)
+			self.assertNotIn(trial.name, str(context.exception))
+		finally:
+			frappe.set_user("Administrator")
 
 	def test_additional_context_and_batch_validation(self):
 		item, pack, customer = self._setup_opened("_TST-WRP8")

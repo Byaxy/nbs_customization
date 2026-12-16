@@ -91,6 +91,58 @@ class TestStockReports(IntegrationTestCase):
 		self.assertEqual(zero_rows[0].description, f"{zero} product description")
 		self.assertEqual(zero_rows[0].status, "No Activity")
 
+	def test_opened_pack_status_uses_report_as_of_date(self):
+		item = self._make_item("_TST-RP-ASOF")
+		sealed_batch = self._make_batch(item, "SEALED-RP-ASOF")
+		self._receive_sealed(item, sealed_batch)
+		pack = self._open_pack(item, sealed_batch)
+		opened_batch = pack.opened_batch
+		before_expiry = add_days(today(), 5)
+		after_expiry = add_days(today(), 20)
+
+		_columns, pack_rows = execute_pack_balance(
+			{"company": COMPANY, "item": item, "to_date": before_expiry}
+		)
+		self.assertEqual(
+			next(row for row in pack_rows if row.opened_batch == opened_batch).status,
+			"Open",
+		)
+		_columns, open_rows = execute_pack_balance(
+			{
+				"company": COMPANY,
+				"item": item,
+				"to_date": before_expiry,
+				"status": "Open",
+			}
+		)
+		self.assertEqual([row.opened_batch for row in open_rows], [opened_batch])
+
+		_columns, summary_rows = execute_item_summary(
+			{"company": COMPANY, "item": item, "to_date": before_expiry}
+		)
+		self.assertEqual(next(row for row in summary_rows if row.item == item).status, "With Balance")
+
+		_columns, current_rows = execute_pack_balance({"company": COMPANY, "item": item})
+		self.assertEqual(
+			next(row for row in current_rows if row.opened_batch == opened_batch).status,
+			"Open",
+		)
+
+		_columns, expired_rows = execute_pack_balance(
+			{"company": COMPANY, "item": item, "to_date": after_expiry}
+		)
+		self.assertEqual(
+			next(row for row in expired_rows if row.opened_batch == opened_batch).status,
+			"Expired With Balance",
+		)
+		_columns, expired_summary = execute_item_summary(
+			{"company": COMPANY, "item": item, "to_date": after_expiry}
+		)
+		self.assertEqual(
+			next(row for row in expired_summary if row.item == item).status,
+			"Expired With Balance",
+		)
+
 	def test_free_issue_register_summary_filters_and_reconciliation(self):
 		baseline_gl = get_consumed_group_gl_balance(COMPANY)
 		item, pack, customer = self._setup_opened("_TST-RP2")
@@ -307,7 +359,7 @@ class TestStockReports(IntegrationTestCase):
 		self.assertEqual(fieldnames[item_index + 1], "description")
 		self.assertEqual(
 			[columns[item_index]["label"], columns[item_index + 1]["label"]],
-			["PID", "Description"],
+			[frappe._("Item Code"), frappe._("Description")],
 		)
 
 	def _setup_opened(self, prefix):
@@ -346,13 +398,13 @@ class TestStockReports(IntegrationTestCase):
 			.name
 		)
 
-	def _make_batch(self, item, batch_id):
+	def _make_batch(self, item, batch_id, expiry_date=None):
 		batch = frappe.get_doc(
 			{
 				"doctype": "Batch",
 				"batch_id": batch_id,
 				"item": item,
-				"expiry_date": add_days(today(), 60),
+				"expiry_date": expiry_date or add_days(today(), 60),
 				"manufacturing_date": add_days(today(), -5),
 			}
 		)
@@ -360,37 +412,38 @@ class TestStockReports(IntegrationTestCase):
 		batch.insert(ignore_permissions=True)
 		return batch.name
 
-	def _receive_sealed(self, item, batch_no):
+	def _receive_sealed(self, item, batch_no, posting_date=None):
 		factor = get_conversion_factor(item, PACK_UOM)
-		se = frappe.get_doc(
-			{
-				"doctype": "Stock Entry",
-				"stock_entry_type": "Material Receipt",
-				"company": COMPANY,
-				"to_warehouse": WAREHOUSE,
-				"items": [
-					{
-						"item_code": item,
-						"qty": 1,
-						"uom": PACK_UOM,
-						"conversion_factor": factor,
-						"basic_rate": flt(250.0) / factor,
-						"batch_no": batch_no,
-						"use_serial_batch_fields": 1,
-					}
-				],
-			}
-		).insert(ignore_permissions=True)
+		data = {
+			"doctype": "Stock Entry",
+			"stock_entry_type": "Material Receipt",
+			"company": COMPANY,
+			"to_warehouse": WAREHOUSE,
+			"items": [
+				{
+					"item_code": item,
+					"qty": 1,
+					"uom": PACK_UOM,
+					"conversion_factor": factor,
+					"basic_rate": flt(250.0) / factor,
+					"batch_no": batch_no,
+					"use_serial_batch_fields": 1,
+				}
+			],
+		}
+		if posting_date:
+			data["posting_date"] = posting_date
+		se = frappe.get_doc(data).insert(ignore_permissions=True)
 		se.submit()
 		return se
 
-	def _open_pack(self, item, sealed_batch):
+	def _open_pack(self, item, sealed_batch, posting_date=None):
 		pack = frappe.get_doc(
 			{
 				"doctype": "Stock Consumption",
 				"naming_series": "NBSSC-.YYYY./.####",
 				"company": COMPANY,
-				"posting_date": today(),
+				"posting_date": posting_date or today(),
 				"transaction_type": "Open Pack",
 				"source_warehouse": WAREHOUSE,
 				"sealed_item": item,

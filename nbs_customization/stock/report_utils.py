@@ -141,7 +141,7 @@ def get_opened_batch_balances(company, from_date=None, to_date=None, warehouse=N
 		}
 
 	data = []
-	now = getdate(today())
+	as_of_date = getdate(to_date) if to_date else getdate(today())
 	for (item, batch_no), totals in grouped.items():
 		batch = batch_info.get(batch_no)
 		if from_date and totals.opened_date and totals.opened_date < getdate(from_date):
@@ -150,7 +150,7 @@ def get_opened_batch_balances(company, from_date=None, to_date=None, warehouse=N
 		expiry_date = getdate(batch.expiry_date) if batch and batch.expiry_date else None
 		if totals.remaining_qty <= 0:
 			status = "Finished"
-		elif expiry_date and expiry_date < now:
+		elif expiry_date and expiry_date < as_of_date:
 			status = "Expired With Balance"
 		else:
 			status = "Open"

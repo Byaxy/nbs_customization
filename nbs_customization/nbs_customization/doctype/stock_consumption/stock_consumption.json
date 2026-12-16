@@ -212,7 +212,8 @@
    "fieldtype": "Link",
    "label": "Opened Batch",
    "options": "Batch",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "depends_on": "eval:doc.transaction_type && doc.transaction_type != 'Open Pack'",
@@ -238,13 +239,15 @@
    "in_list_view": 1,
    "label": "Stock Entry",
    "options": "Stock Entry",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "stock_entry_date",
    "fieldtype": "Date",
    "label": "Stock Entry Date",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "column_break_stock_entry",
@@ -256,20 +259,23 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Stock Entry Status",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "total_qty",
    "fieldtype": "Float",
    "in_list_view": 1,
    "label": "Total Qty",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "total_value",
    "fieldtype": "Currency",
    "label": "Total Value",
-   "read_only": 1
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "notes_section",
@@ -294,7 +300,7 @@
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-16 17:00:00.000000",
+ "modified": "2026-12-16 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "NBS Customization",
  "name": "Stock Consumption",

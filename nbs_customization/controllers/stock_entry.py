@@ -25,6 +25,28 @@ def before_cancel(doc, method=None):
 	)
 
 
+def validate_linked_trial_update(doc, method=None):
+	if not doc.get("custom_stock_consumption"):
+		return
+	previous = frappe.db.get_value(
+		"Stock Entry",
+		doc.name,
+		["custom_trial_outcome", "custom_converted_sales_order"],
+		as_dict=True,
+	)
+	if not previous:
+		return
+	if previous.custom_trial_outcome != doc.get(
+		"custom_trial_outcome"
+	) or previous.custom_converted_sales_order != doc.get("custom_converted_sales_order"):
+		frappe.throw(
+			_(
+				"Trial Outcome and Converted Sales Order are controlled by Stock Consumption {0}. "
+				"Update them on the Stock Consumption instead."
+			).format(frappe.bold(doc.custom_stock_consumption))
+		)
+
+
 @frappe.whitelist()
 def cancel_all_linked_docs(docs=None, ignore_doctypes_on_cancel_all=None, root_doctype=None, root_name=None):
 	parsed_docs = frappe.parse_json(docs) if isinstance(docs, str) else docs
@@ -38,10 +60,11 @@ def cancel_all_linked_docs(docs=None, ignore_doctypes_on_cancel_all=None, root_d
 		if isinstance(name, str) and name:
 			names.add(name)
 
-	if names:
+	readable_names = sorted(name for name in names if _can_read_doc("Stock Entry", name))
+	if readable_names:
 		protected = frappe.get_all(
 			"Stock Entry",
-			filters={"name": ("in", sorted(names)), "custom_stock_consumption": ("is", "set")},
+			filters={"name": ("in", readable_names), "custom_stock_consumption": ("is", "set")},
 			fields=["custom_stock_consumption"],
 			limit=1,
 		)
@@ -56,11 +79,22 @@ def cancel_all_linked_docs(docs=None, ignore_doctypes_on_cancel_all=None, root_d
 	)
 
 
+def _can_read_doc(doctype, name):
+	try:
+		return frappe.has_permission(doctype, "read", doc=name)
+	except frappe.DoesNotExistError:
+		return False
+
+
 def _throw_direct_stock_consumption_cancel_error(stock_consumption):
-	frappe.throw(
-		_(
+	if _can_read_doc("Stock Consumption", stock_consumption):
+		message = _(
 			"This Stock Entry was created by Stock Consumption {0} and cannot be cancelled "
 			"directly. Cancel the Stock Consumption instead."
-		).format(frappe.bold(stock_consumption)),
-		title=_("Not Permitted"),
-	)
+		).format(frappe.bold(stock_consumption))
+	else:
+		message = _(
+			"This Stock Entry was created by Stock Consumption and cannot be cancelled directly. "
+			"Cancel the Stock Consumption instead."
+		)
+	frappe.throw(message, title=_("Not Permitted"))

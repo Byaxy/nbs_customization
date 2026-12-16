@@ -59,6 +59,19 @@ class StockConsumption(Document):
 			self.trial_outcome = "Pending"
 		self._validate_converted_sales_order()
 
+	def on_update_after_submit(self):
+		if self.transaction_type != "Free Trial Issue" or not self.stock_entry:
+			return
+		frappe.db.set_value(
+			"Stock Entry",
+			self.stock_entry,
+			{
+				"custom_trial_outcome": self.trial_outcome,
+				"custom_converted_sales_order": self.converted_sales_order,
+			},
+			update_modified=False,
+		)
+
 	def before_cancel(self):
 		pass
 
@@ -90,6 +103,8 @@ class StockConsumption(Document):
 			)
 
 	def _validate_common(self):
+		if self.docstatus == 0 and not self.stock_entry and not self.stock_entry_status:
+			self.stock_entry_status = "Not Created"
 		if not self.company:
 			frappe.throw(_("Company is required."))
 		if not self.posting_date:
@@ -486,15 +501,29 @@ class StockConsumption(Document):
 # ----------------------------------------------------------------------
 
 
+def _require_stock_form_access(warehouse=None, item_code=None):
+	frappe.has_permission("Stock Consumption", "read", throw=True)
+	if warehouse:
+		frappe.has_permission("Warehouse", "read", doc=warehouse, throw=True)
+	if item_code:
+		frappe.has_permission("Item", "read", doc=item_code, throw=True)
+
+
 @frappe.whitelist()
 def get_item_uom_details_for_form(item_code, opened_uom=None):
+	if not isinstance(item_code, str) or not item_code:
+		return {}
+	_require_stock_form_access(item_code=item_code)
 	return get_item_uom_details(item_code, opened_uom)
 
 
 @frappe.whitelist()
 def get_consumption_defaults(item_code, warehouse):
+	if not isinstance(item_code, str) or not isinstance(warehouse, str):
+		return {}
 	if not item_code or not warehouse:
 		return {}
+	_require_stock_form_access(warehouse=warehouse, item_code=item_code)
 	is_opened = is_opened_packs_warehouse(warehouse)
 	default_uom = (
 		get_default_opened_uom(item_code)
@@ -513,11 +542,15 @@ def get_consumption_defaults(item_code, warehouse):
 def get_batches_with_stock(doctype, txt, searchfield, start, page_len, filters):
 	if isinstance(filters, str):
 		filters = json.loads(filters or "{}")
-	filters = filters or {}
+	if not isinstance(filters, dict):
+		return []
 	item_code = filters.get("item_code")
 	warehouse = filters.get("warehouse")
-	if not item_code or not warehouse:
+	if not isinstance(item_code, str) or not isinstance(warehouse, str):
 		return []
+	if not item_code or not warehouse or not frappe.db.exists("Warehouse", warehouse):
+		return []
+	_require_stock_form_access(warehouse=warehouse, item_code=item_code)
 
 	from erpnext.stock.doctype.serial_and_batch_bundle.serial_and_batch_bundle import (
 		get_auto_batch_nos,
@@ -550,10 +583,13 @@ def get_batches_with_stock(doctype, txt, searchfield, start, page_len, filters):
 def get_items_with_stock(doctype, txt, searchfield, start, page_len, filters):
 	if isinstance(filters, str):
 		filters = json.loads(filters or "{}")
-	filters = filters or {}
-	warehouse = filters.get("warehouse")
-	if not warehouse:
+	if not isinstance(filters, dict):
 		return []
+	warehouse = filters.get("warehouse")
+	if not isinstance(warehouse, str) or not warehouse or not frappe.db.exists("Warehouse", warehouse):
+		return []
+	_require_stock_form_access(warehouse=warehouse)
+	frappe.has_permission("Item", "read", throw=True)
 
 	rows = frappe.db.sql(
 		"""
@@ -582,8 +618,21 @@ def get_items_with_stock(doctype, txt, searchfield, start, page_len, filters):
 		},
 		as_dict=True,
 	)
+	item_names = [row.name for row in rows]
+	if not item_names:
+		return []
+	allowed_items = set(
+		frappe.get_list(
+			"Item",
+			filters={"name": ("in", item_names)},
+			pluck="name",
+			limit=0,
+		)
+	)
 	results = []
 	for row in rows:
+		if row.name not in allowed_items:
+			continue
 		description = clean_item_description(row.description, row.item_name, row.name)
 		available = _("Available: {0} {1}").format(f"{flt(row.actual_qty, 2):g}", row.stock_uom or "")
 		results.append((row.name, description, available))
