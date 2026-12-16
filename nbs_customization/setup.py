@@ -66,6 +66,41 @@ NBS_SIDEBAR_PLACEMENTS = {
 		("Reagent Specification", "Reagent Specification", "DocType", "file-text", "Analyzer Profile"),
 		("Test Parameter", "Test Parameter", "DocType", "sliders-horizontal", "Reagent Specification"),
 		("Test Panel", "Test Panel", "DocType", "table", "Test Parameter"),
+		(
+			"Stock Consumption Reason",
+			"Stock Consumption Reason",
+			"DocType",
+			"settings",
+			"Test Panel",
+		),
+		(
+			"Opened Pack Balance",
+			"Opened Pack Balance",
+			"Report",
+			"package-open",
+			"Stock Consumption Reason",
+		),
+		(
+			"Opened Item Summary",
+			"Opened Item Summary",
+			"Report",
+			"list",
+			"Opened Pack Balance",
+		),
+		(
+			"Free Issue Register",
+			"Free Issue Register",
+			"Report",
+			"notebook-pen",
+			"Opened Item Summary",
+		),
+		(
+			"Stock Consumption Summary",
+			"Stock Consumption Summary",
+			"Report",
+			"bar-chart",
+			"Free Issue Register",
+		),
 	],
 	"Assets": [
 		(
