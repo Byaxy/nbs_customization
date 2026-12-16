@@ -1,0 +1,384 @@
+{
+ "actions": [],
+ "allow_bulk_edit": 1,
+ "allow_rename": 0,
+ "autoname": "naming_series:",
+ "creation": "2026-12-16 04:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "basic_info_section",
+  "naming_series",
+  "company",
+  "posting_date",
+  "column_break_basic",
+  "transaction_type",
+  "consumption_reason",
+  "source_warehouse",
+  "details_section",
+  "customer",
+  "analyzer_type",
+  "analyzer",
+  "column_break_details",
+  "trial_outcome",
+  "converted_sales_order",
+  "open_pack_section",
+  "sealed_item",
+  "sealed_batch",
+  "pack_uom",
+  "column_break_open_pack",
+  "opened_uom",
+  "opened_quantity",
+  "opened_warehouse",
+  "opened_batch",
+  "items_section",
+  "items",
+  "stock_entry_section",
+  "stock_entry",
+  "stock_entry_date",
+  "column_break_stock_entry",
+  "stock_entry_status",
+  "total_qty",
+  "total_value",
+  "notes_section",
+  "notes",
+  "amended_from"
+ ],
+ "fields": [
+  {
+   "fieldname": "basic_info_section",
+   "fieldtype": "Section Break",
+   "label": "Basic Information"
+  },
+  {
+   "default": "NBSSC-.YYYY./.####",
+   "fieldname": "naming_series",
+   "fieldtype": "Select",
+   "label": "Series",
+   "options": "NBSSC-.YYYY./.####\nPBSSC-.YYYY./.####",
+   "reqd": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "in_list_view": 1,
+   "label": "Company",
+   "options": "Company",
+   "reqd": 1
+  },
+  {
+   "default": "Today",
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Posting Date",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_basic",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "transaction_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Transaction Type",
+   "options": "Internal Consumption\nFree Trial Issue\nOpen Pack\nOpened Pack Write-off",
+   "reqd": 1
+  },
+  {
+   "depends_on": "eval:doc.transaction_type && doc.transaction_type != 'Open Pack'",
+   "fieldname": "consumption_reason",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Consumption Reason",
+   "options": "Stock Consumption Reason"
+  },
+  {
+   "description": "Warehouse stock is issued from. For Open Pack, the saleable source warehouse.",
+   "fieldname": "source_warehouse",
+   "fieldtype": "Link",
+   "label": "Source Warehouse",
+   "options": "Warehouse",
+   "reqd": 1
+  },
+  {
+   "fieldname": "details_section",
+   "fieldtype": "Section Break",
+   "label": "Details"
+  },
+  {
+   "depends_on": "eval:doc.transaction_type == 'Free Trial Issue'",
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Customer",
+   "options": "Customer"
+  },
+  {
+   "depends_on": "eval:doc.transaction_type == 'Internal Consumption'",
+   "fieldname": "analyzer_type",
+   "fieldtype": "Select",
+   "label": "Analyzer Type",
+   "options": "\nSerial No\nAsset\nAnalyzer Deployment"
+  },
+  {
+   "depends_on": "eval:doc.transaction_type == 'Internal Consumption'",
+   "fieldname": "analyzer",
+   "fieldtype": "Dynamic Link",
+   "label": "Analyzer",
+   "options": "analyzer_type"
+  },
+  {
+   "fieldname": "column_break_details",
+   "fieldtype": "Column Break"
+  },
+  {
+   "allow_on_submit": 1,
+   "default": "Pending",
+   "depends_on": "eval:doc.transaction_type == 'Free Trial Issue'",
+   "fieldname": "trial_outcome",
+   "fieldtype": "Select",
+   "label": "Trial Outcome",
+   "options": "Pending\nConverted\nDeclined"
+  },
+  {
+   "allow_on_submit": 1,
+   "depends_on": "eval:doc.transaction_type == 'Free Trial Issue'",
+   "fieldname": "converted_sales_order",
+   "fieldtype": "Link",
+   "label": "Converted Sales Order",
+   "options": "Sales Order"
+  },
+  {
+   "depends_on": "eval:doc.transaction_type == 'Open Pack'",
+   "fieldname": "open_pack_section",
+   "fieldtype": "Section Break",
+   "label": "Open Pack"
+  },
+  {
+   "depends_on": "eval:doc.transaction_type == 'Open Pack'",
+   "fieldname": "sealed_item",
+   "fieldtype": "Link",
+   "label": "Sealed Item",
+   "options": "Item"
+  },
+  {
+   "depends_on": "eval:doc.transaction_type == 'Open Pack'",
+   "fieldname": "sealed_batch",
+   "fieldtype": "Link",
+   "label": "Sealed Batch",
+   "options": "Batch"
+  },
+  {
+   "depends_on": "eval:doc.transaction_type == 'Open Pack'",
+   "fieldname": "pack_uom",
+   "fieldtype": "Link",
+   "label": "Pack UOM",
+   "options": "UOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_open_pack",
+   "fieldtype": "Column Break"
+  },
+  {
+   "depends_on": "eval:doc.transaction_type == 'Open Pack'",
+   "fieldname": "opened_uom",
+   "fieldtype": "Link",
+   "label": "Opened UOM",
+   "options": "UOM"
+  },
+  {
+   "depends_on": "eval:doc.transaction_type == 'Open Pack'",
+   "fieldname": "opened_quantity",
+   "fieldtype": "Float",
+   "label": "Opened Quantity"
+  },
+  {
+   "depends_on": "eval:doc.transaction_type == 'Open Pack'",
+   "fieldname": "opened_warehouse",
+   "fieldtype": "Link",
+   "label": "Opened Warehouse",
+   "options": "Warehouse",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.transaction_type == 'Open Pack'",
+   "fieldname": "opened_batch",
+   "fieldtype": "Link",
+   "label": "Opened Batch",
+   "options": "Batch",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "depends_on": "eval:doc.transaction_type && doc.transaction_type != 'Open Pack'",
+   "fieldname": "items_section",
+   "fieldtype": "Section Break",
+   "label": "Issued Items"
+  },
+  {
+   "depends_on": "eval:doc.transaction_type && doc.transaction_type != 'Open Pack'",
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "label": "Items",
+   "options": "Stock Consumption Item"
+  },
+  {
+   "fieldname": "stock_entry_section",
+   "fieldtype": "Section Break",
+   "label": "Stock Entry Link"
+  },
+  {
+   "fieldname": "stock_entry",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Stock Entry",
+   "options": "Stock Entry",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "stock_entry_date",
+   "fieldtype": "Date",
+   "label": "Stock Entry Date",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_stock_entry",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Not Created",
+   "fieldname": "stock_entry_status",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Stock Entry Status",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "total_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Total Qty",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "total_value",
+   "fieldtype": "Currency",
+   "label": "Total Value",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "notes_section",
+   "fieldtype": "Section Break",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Stock Consumption",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "is_submittable": 1,
+ "links": [],
+ "modified": "2026-12-16 18:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "NBS Customization",
+ "name": "Stock Consumption",
+ "naming_rule": "By \"Naming Series\" field",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Stock Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Stock User",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager",
+   "share": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User",
+   "share": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sales Manager",
+   "share": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

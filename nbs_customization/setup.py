@@ -58,7 +58,20 @@ NBS_SIDEBAR_PLACEMENTS = {
 		("Carrier", "Carrier", "DocType", "truck", "Inbound Shipment"),
 	],
 	"Stock": [
-		("Item Pricing Settings", "Item Pricing Settings", "DocType", "settings", "Delivery Note"),
+		(
+			"Stock Consumption",
+			"Stock Consumption",
+			"DocType",
+			"clipboard-list",
+			"Delivery Note",
+		),
+		(
+			"Item Pricing Settings",
+			"Item Pricing Settings",
+			"DocType",
+			"settings",
+			"Stock Consumption",
+		),
 		("Placement Settings", "Placement Settings", "DocType", "settings", "Item Pricing Settings"),
 		("Item Type", "Item Type", "DocType", "package", "Unit of Measure (UOM)"),
 		("Analyzer Type", "Analyzer Type", "DocType", "list", "Item Type"),
@@ -66,6 +79,41 @@ NBS_SIDEBAR_PLACEMENTS = {
 		("Reagent Specification", "Reagent Specification", "DocType", "file-text", "Analyzer Profile"),
 		("Test Parameter", "Test Parameter", "DocType", "sliders-horizontal", "Reagent Specification"),
 		("Test Panel", "Test Panel", "DocType", "table", "Test Parameter"),
+		(
+			"Stock Consumption Reason",
+			"Stock Consumption Reason",
+			"DocType",
+			"settings",
+			"Test Panel",
+		),
+		(
+			"Opened Pack Balance",
+			"Opened Pack Balance",
+			"Report",
+			"package-open",
+			"Stock Analytics",
+		),
+		(
+			"Opened Item Summary",
+			"Opened Item Summary",
+			"Report",
+			"list",
+			"Opened Pack Balance",
+		),
+		(
+			"Free Issue Register",
+			"Free Issue Register",
+			"Report",
+			"notebook-pen",
+			"Opened Item Summary",
+		),
+		(
+			"Stock Consumption Summary",
+			"Stock Consumption Summary",
+			"Report",
+			"bar-chart",
+			"Free Issue Register",
+		),
 	],
 	"Assets": [
 		(
@@ -708,6 +756,7 @@ def after_migrate():
 	6. Seed placement billing/capital items (Others brand, fee items, Equipment category).
 	7. Seed one `{abbr} - Store` Location per company for placement assets.
 	8. Seed CPT/RRA/RLO Contract Templates.
+	9. Seed stock consumption types, accounts, and reasons per company.
 	Idempotent — only writes when a change is actually needed.
 	"""
 
@@ -739,6 +788,10 @@ def after_migrate():
 	from nbs_customization.placement_contract_templates import ensure_placement_contract_templates
 
 	ensure_placement_contract_templates()
+
+	from nbs_customization.stock.setup import ensure_stock_consumption_setup
+
+	ensure_stock_consumption_setup()
 
 	from nbs_customization.utils.placement.analyzer_menu import clear_analyzer_menu_cache
 

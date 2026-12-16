@@ -85,6 +85,53 @@ class TestNBSNavigation(IntegrationTestCase):
 		self.assertEqual(analyzer_type.child, 1)
 		self.assertEqual(profile.child, 1)
 
+	def test_stock_sidebar_places_consumption_reason_and_reports(self):
+		layer = _site_layer_name("Stock")
+		rows = frappe.get_all(
+			"Sidebar Item",
+			filters={"parenttype": "Custom Sidebar", "parent": layer},
+			fields=["idx", "label", "link_type", "link_to", "child", "indent"],
+			order_by="idx asc",
+		)
+
+		def by_label(label):
+			return next(row for row in rows if row.label == label)
+
+		delivery_note = next(
+			row
+			for row in rows
+			if row.link_type == "DocType" and row.link_to == "Delivery Note" and not row.label
+		)
+		stock_analytics = next(
+			row
+			for row in rows
+			if row.link_type == "Report" and row.link_to == "Stock Analytics" and not row.label
+		)
+		tools_anchor = next(
+			row for row in rows if row.link_type == "DocType" and row.link_to == "Pick List" and not row.label
+		)
+		stock_consumption = by_label("Stock Consumption")
+		item_pricing = by_label("Item Pricing Settings")
+		reason = by_label("Stock Consumption Reason")
+
+		self.assertEqual(stock_consumption.child, 0)
+		self.assertEqual(stock_consumption.indent, 0)
+		self.assertLess(delivery_note.idx, stock_consumption.idx)
+		self.assertLess(stock_consumption.idx, item_pricing.idx)
+		self.assertEqual(reason.child, 1)
+		self.assertLess(item_pricing.idx, reason.idx)
+
+		for label in (
+			"Opened Pack Balance",
+			"Opened Item Summary",
+			"Free Issue Register",
+			"Stock Consumption Summary",
+		):
+			row = by_label(label)
+			self.assertEqual(row.child, 1)
+			self.assertGreater(row.idx, stock_analytics.idx)
+			self.assertLess(row.idx, tools_anchor.idx)
+
 	def test_nbs_entities_resolve_to_expected_sidebars(self):
 		index = ShellIndex(get_module_sidebars())
 		expected = {
@@ -92,7 +139,9 @@ class TestNBSNavigation(IntegrationTestCase):
 			("DocType", "Promissory Note"): "Selling",
 			("DocType", "Instrument Placement Contract"): "Assets",
 			("DocType", "Desk Theme"): "Setup",
+			("DocType", "Stock Consumption"): "Stock",
 			("Report", "Cheques in Transit"): "Accounts",
+			("Report", "Free Issue Register"): "Stock",
 			("Report", "Item Pricing Tier Lookup"): "Selling",
 			("Page", "daily_income_expense"): "Accounts",
 		}
