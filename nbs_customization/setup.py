@@ -708,6 +708,7 @@ def after_migrate():
 	6. Seed placement billing/capital items (Others brand, fee items, Equipment category).
 	7. Seed one `{abbr} - Store` Location per company for placement assets.
 	8. Seed CPT/RRA/RLO Contract Templates.
+	9. Seed stock consumption types, accounts, and reasons per company.
 	Idempotent — only writes when a change is actually needed.
 	"""
 
@@ -739,6 +740,10 @@ def after_migrate():
 	from nbs_customization.placement_contract_templates import ensure_placement_contract_templates
 
 	ensure_placement_contract_templates()
+
+	from nbs_customization.stock.setup import ensure_stock_consumption_setup
+
+	ensure_stock_consumption_setup()
 
 	from nbs_customization.utils.placement.analyzer_menu import clear_analyzer_menu_cache
 

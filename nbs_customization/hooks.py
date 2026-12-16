@@ -312,6 +312,20 @@ fixtures = [
 					"Delivery Note-custom_officer_column_break",
 					"Delivery Note-custom_received_by",
 					"Stock Entry-custom_is_loan",
+					"Stock Entry-custom_consumption_section",
+					"Stock Entry-custom_consumption_reason",
+					"Stock Entry-custom_customer",
+					"Stock Entry-custom_analyzer_type",
+					"Stock Entry-custom_analyzer",
+					"Stock Entry-custom_trial_section",
+					"Stock Entry-custom_trial_outcome",
+					"Stock Entry-custom_converted_sales_order",
+					"Item-custom_opened_pack_section",
+					"Item-custom_opened_item",
+					"Item-custom_units_per_pack",
+					"Item-custom_in_use_days",
+					"Warehouse-custom_not_for_sale",
+					"Warehouse-custom_is_opened_packs_warehouse",
 					"Purchase Receipt-custom_inbound_shipment",
 					"Landed Cost Voucher-custom_linked_shipment",
 					"Landed Cost Voucher-custom_linked_purchase_order",
@@ -418,6 +432,7 @@ doc_events = {
 		"validate": [
 			"nbs_customization.controllers.placement.sales_validate.validate_placement_transaction",
 			"nbs_customization.controllers.placement.sales_validate.validate_free_issue_zero_rates",
+			"nbs_customization.stock.guards.validate_sales_document",
 		],
 	},
 	"Delivery Note": {
@@ -427,6 +442,7 @@ doc_events = {
 			"nbs_customization.controllers.delivery_note.validate",
 			"nbs_customization.controllers.placement.sales_validate.validate_placement_transaction",
 			"nbs_customization.controllers.placement.sales_validate.validate_free_issue_zero_rates",
+			"nbs_customization.stock.guards.validate_sales_document",
 		],
 		"before_submit": "nbs_customization.controllers.delivery_note.before_submit",
 		"on_submit": "nbs_customization.controllers.delivery_note.on_submit",
@@ -438,6 +454,7 @@ doc_events = {
 			"nbs_customization.controllers.validations.stock.validate_unique_item_batch",
 			"nbs_customization.controllers.placement.sales_invoice.validate",
 			"nbs_customization.controllers.placement.sales_validate.validate_free_issue_zero_rates",
+			"nbs_customization.stock.guards.validate_sales_document",
 		],
 		"before_save": [
 			"nbs_customization.controllers.sales_invoice.before_save",
@@ -451,7 +468,17 @@ doc_events = {
 		],
 	},
 	"Stock Entry": {
-		"validate": "nbs_customization.controllers.validations.stock.validate_unique_item_batch",
+		"before_validate": [
+			"nbs_customization.stock.consumption.before_validate",
+			"nbs_customization.stock.opened_packs.before_validate",
+		],
+		"validate": [
+			"nbs_customization.controllers.validations.stock.validate_unique_item_batch",
+			"nbs_customization.stock.consumption.validate",
+			"nbs_customization.stock.opened_packs.validate",
+			"nbs_customization.stock.guards.validate_stock_entry",
+		],
+		"before_submit": "nbs_customization.stock.opened_packs.before_submit",
 		"before_cancel": "nbs_customization.controllers.stock_entry.before_cancel",
 	},
 	"Loan Waybill": {
@@ -500,6 +527,15 @@ doc_events = {
 		"validate": "nbs_customization.print_designer.fix_layout_sort.validate_print_format",
 	},
 	"Item": {
-		"validate": "nbs_customization.controllers.item.validate",
+		"validate": [
+			"nbs_customization.controllers.item.validate",
+			"nbs_customization.stock.opened_packs.validate_item",
+		],
+	},
+	"Warehouse": {
+		"validate": "nbs_customization.stock.guards.validate_warehouse",
+	},
+	"Pick List": {
+		"validate": "nbs_customization.stock.guards.validate_sales_document",
 	},
 }

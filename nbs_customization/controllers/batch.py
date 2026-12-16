@@ -16,6 +16,9 @@ def before_insert(doc, method):
 	if not doc.item:
 		return
 
+	if getattr(doc.flags, "ignore_composite_batch_id", False):
+		return
+
 	original = (doc.batch_id or "").strip()
 
 	if not original:
