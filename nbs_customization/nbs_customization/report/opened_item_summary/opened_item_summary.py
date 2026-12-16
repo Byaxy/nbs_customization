@@ -5,12 +5,14 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import flt, strip_html
 
 from nbs_customization.stock.report_utils import (
+	get_configured_openable_items,
 	get_opened_batch_balances,
 	validate_filters,
 )
+from nbs_customization.stock.uom import get_item_uom_details
 
 
 def execute(filters=None):
@@ -28,25 +30,25 @@ def _build_data(filters):
 		filters.company,
 		from_date=filters.get("from_date"),
 		to_date=filters.get("to_date"),
-		opened_item=filters.get("opened_item"),
+		item_code=filters.get("item"),
 	)
-	if filters.get("sealed_item"):
-		batch_rows = [row for row in batch_rows if row.sealed_item == filters.sealed_item]
 
 	grouped = defaultdict(
 		lambda: frappe._dict(
 			{
-				"sealed_item": None,
-				"sealed_item_name": None,
-				"opened_item": None,
-				"opened_item_name": None,
+				"item": None,
+				"item_name": None,
+				"description": None,
 				"stock_uom": None,
+				"opened_uom": None,
+				"conversion_factor": 1.0,
 				"units_per_pack": 0.0,
 				"packs_opened": 0,
 				"units_opened": 0.0,
 				"units_used": 0.0,
 				"units_written_off": 0.0,
 				"remaining_units": 0.0,
+				"stock_qty_remaining": 0.0,
 				"remaining_value": 0.0,
 				"last_issue_date": None,
 				"expired_with_balance": False,
@@ -54,15 +56,15 @@ def _build_data(filters):
 		)
 	)
 	for row in batch_rows:
-		key = (row.sealed_item, row.opened_item)
-		entry = grouped[key]
+		entry = grouped[row.item]
 		entry.update(
 			{
-				"sealed_item": row.sealed_item,
-				"sealed_item_name": row.sealed_item_name,
-				"opened_item": row.opened_item,
-				"opened_item_name": row.opened_item_name,
+				"item": row.item,
+				"item_name": row.item_name,
+				"description": row.description,
 				"stock_uom": row.stock_uom,
+				"opened_uom": row.opened_uom,
+				"conversion_factor": row.conversion_factor,
 				"units_per_pack": row.units_per_pack,
 			}
 		)
@@ -72,6 +74,7 @@ def _build_data(filters):
 		entry.units_used += flt(row.quantity_used)
 		entry.units_written_off += flt(row.quantity_written_off)
 		entry.remaining_units += flt(row.quantity_remaining)
+		entry.stock_qty_remaining += flt(row.stock_qty_remaining)
 		entry.remaining_value += flt(row.value_remaining)
 		if row.last_issue_date and (not entry.last_issue_date or row.last_issue_date > entry.last_issue_date):
 			entry.last_issue_date = row.last_issue_date
@@ -94,17 +97,19 @@ def _build_data(filters):
 		data.append(
 			frappe._dict(
 				{
-					"sealed_item": entry.sealed_item,
-					"sealed_item_name": entry.sealed_item_name,
-					"opened_item": entry.opened_item,
-					"opened_item_name": entry.opened_item_name,
+					"item": entry.item,
+					"item_name": entry.item_name,
+					"description": entry.description,
 					"stock_uom": entry.stock_uom,
+					"opened_uom": entry.opened_uom,
+					"conversion_factor": entry.conversion_factor,
 					"units_per_pack": entry.units_per_pack,
 					"packs_opened": entry.packs_opened,
 					"units_opened": entry.units_opened,
 					"units_used": entry.units_used,
 					"units_written_off": entry.units_written_off,
 					"remaining_units": entry.remaining_units,
+					"stock_qty_remaining": entry.stock_qty_remaining,
 					"remaining_value": entry.remaining_value,
 					"last_issue_date": entry.last_issue_date,
 					"status": status,
@@ -112,47 +117,35 @@ def _build_data(filters):
 			)
 		)
 
-	data.sort(key=lambda row: (row.sealed_item or "", row.opened_item or ""))
+	data.sort(key=lambda row: row.item or "")
 	return data
 
 
 def _include_configured_zero_rows(grouped, filters):
-	configured = frappe.get_all(
-		"Item",
-		filters={"custom_opened_item": ("is", "set")},
-		fields=["name", "item_name", "custom_opened_item", "custom_units_per_pack"],
-	)
-	opened_codes = {row.custom_opened_item for row in configured if row.custom_opened_item}
-	opened_items = {
-		row.name: row
-		for row in frappe.get_all(
-			"Item",
-			filters={"name": ("in", list(opened_codes))},
-			fields=["name", "item_name", "stock_uom"],
-		)
-	}
-	for row in configured:
-		if filters.get("sealed_item") and row.name != filters.sealed_item:
+	for item in get_configured_openable_items():
+		if filters.get("item") and item.name != filters.item:
 			continue
-		if filters.get("opened_item") and row.custom_opened_item != filters.opened_item:
+		if item.name in grouped:
 			continue
-		key = (row.name, row.custom_opened_item)
-		if key in grouped:
+		try:
+			uom_details = get_item_uom_details(item.name)
+		except Exception:
 			continue
-		opened = opened_items.get(row.custom_opened_item, frappe._dict())
-		grouped[key] = frappe._dict(
+		grouped[item.name] = frappe._dict(
 			{
-				"sealed_item": row.name,
-				"sealed_item_name": row.item_name,
-				"opened_item": row.custom_opened_item,
-				"opened_item_name": opened.get("item_name"),
-				"stock_uom": opened.get("stock_uom"),
-				"units_per_pack": flt(row.custom_units_per_pack),
+				"item": item.name,
+				"item_name": item.item_name,
+				"description": strip_html(item.description or item.item_name or item.name),
+				"stock_uom": item.stock_uom,
+				"opened_uom": uom_details.get("opened_uom"),
+				"conversion_factor": 1.0,
+				"units_per_pack": flt(uom_details.get("units_per_pack")),
 				"packs_opened": 0,
 				"units_opened": 0.0,
 				"units_used": 0.0,
 				"units_written_off": 0.0,
 				"remaining_units": 0.0,
+				"stock_qty_remaining": 0.0,
 				"remaining_value": 0.0,
 				"last_issue_date": None,
 				"expired_with_balance": False,
@@ -163,36 +156,36 @@ def _include_configured_zero_rows(grouped, filters):
 def get_columns():
 	return [
 		{
-			"fieldname": "sealed_item",
-			"label": _("Sealed Item"),
-			"fieldtype": "Link",
-			"options": "Item",
-			"width": 160,
-		},
-		{
-			"fieldname": "sealed_item_name",
-			"label": _("Sealed Item Name"),
-			"fieldtype": "Data",
-			"width": 160,
-		},
-		{
-			"fieldname": "opened_item",
-			"label": _("Opened Item"),
+			"fieldname": "item",
+			"label": _("Item Code"),
 			"fieldtype": "Link",
 			"options": "Item",
 			"width": 180,
 		},
 		{
-			"fieldname": "opened_item_name",
-			"label": _("Opened Item Name"),
+			"fieldname": "description",
+			"label": _("Description"),
 			"fieldtype": "Data",
-			"width": 160,
+			"width": 220,
 		},
 		{
 			"fieldname": "stock_uom",
-			"label": _("Sub-Unit UOM"),
+			"label": _("Stock UOM"),
 			"fieldtype": "Link",
 			"options": "UOM",
+			"width": 80,
+		},
+		{
+			"fieldname": "opened_uom",
+			"label": _("Sub Unit UOM"),
+			"fieldtype": "Link",
+			"options": "UOM",
+			"width": 90,
+		},
+		{
+			"fieldname": "conversion_factor",
+			"label": _("Conversion Factor"),
+			"fieldtype": "Float",
 			"width": 90,
 		},
 		{
@@ -230,6 +223,12 @@ def get_columns():
 			"label": _("Remaining Units"),
 			"fieldtype": "Float",
 			"width": 110,
+		},
+		{
+			"fieldname": "stock_qty_remaining",
+			"label": _("Stock UOM Qty Remaining"),
+			"fieldtype": "Float",
+			"width": 130,
 		},
 		{
 			"fieldname": "remaining_value",

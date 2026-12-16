@@ -123,6 +123,7 @@ after_migrate = ["nbs_customization.setup.after_migrate"]
 override_whitelisted_methods = {
 	"frappe.desk.query_report.run": "nbs_customization.report_customizer.run",
 	"frappe.desk.query_report.export_query": "nbs_customization.report_customizer.export_query",
+	"frappe.desk.form.linked_with.cancel_all_linked_docs": "nbs_customization.controllers.stock_entry.cancel_all_linked_docs",
 }
 
 # Uninstallation
@@ -312,6 +313,7 @@ fixtures = [
 					"Delivery Note-custom_officer_column_break",
 					"Delivery Note-custom_received_by",
 					"Stock Entry-custom_is_loan",
+					"Stock Entry-custom_stock_consumption",
 					"Stock Entry-custom_consumption_section",
 					"Stock Entry-custom_consumption_reason",
 					"Stock Entry-custom_customer",
@@ -321,8 +323,6 @@ fixtures = [
 					"Stock Entry-custom_trial_outcome",
 					"Stock Entry-custom_converted_sales_order",
 					"Item-custom_opened_pack_section",
-					"Item-custom_opened_item",
-					"Item-custom_units_per_pack",
 					"Item-custom_in_use_days",
 					"Warehouse-custom_not_for_sale",
 					"Warehouse-custom_is_opened_packs_warehouse",
@@ -394,6 +394,7 @@ doctype_js = {
 	"Item": "public/js/item.js",
 	"Asset": "public/js/asset.js",
 	"Bank Transaction": "public/js/bank_transaction.js",
+	"Stock Entry": "public/js/stock_entry.js",
 }
 
 doctype_list_js = {"Expense": "public/js/expense_list.js"}
@@ -527,15 +528,15 @@ doc_events = {
 		"validate": "nbs_customization.print_designer.fix_layout_sort.validate_print_format",
 	},
 	"Item": {
-		"validate": [
-			"nbs_customization.controllers.item.validate",
-			"nbs_customization.stock.opened_packs.validate_item",
-		],
+		"validate": "nbs_customization.controllers.item.validate",
 	},
 	"Warehouse": {
 		"validate": "nbs_customization.stock.guards.validate_warehouse",
 	},
 	"Pick List": {
+		"validate": "nbs_customization.stock.guards.validate_sales_document",
+	},
+	"POS Invoice": {
 		"validate": "nbs_customization.stock.guards.validate_sales_document",
 	},
 }

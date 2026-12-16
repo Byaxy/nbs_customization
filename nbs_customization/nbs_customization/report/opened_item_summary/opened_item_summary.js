@@ -22,14 +22,8 @@ frappe.query_reports["Opened Item Summary"] = {
 			fieldtype: "Date",
 		},
 		{
-			fieldname: "sealed_item",
-			label: __("Sealed Item"),
-			fieldtype: "Link",
-			options: "Item",
-		},
-		{
-			fieldname: "opened_item",
-			label: __("Opened Item"),
+			fieldname: "item",
+			label: __("Item"),
 			fieldtype: "Link",
 			options: "Item",
 		},

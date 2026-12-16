@@ -18,7 +18,7 @@ def execute(filters=None):
 		from_date=filters.get("from_date"),
 		to_date=filters.get("to_date"),
 		warehouse=filters.get("warehouse"),
-		opened_item=filters.get("opened_item"),
+		item_code=filters.get("item"),
 	)
 	status = filters.get("status")
 	if status:
@@ -29,30 +29,17 @@ def execute(filters=None):
 def get_columns():
 	return [
 		{
-			"fieldname": "opened_item",
-			"label": _("Opened Item"),
+			"fieldname": "item",
+			"label": _("Item Code"),
 			"fieldtype": "Link",
 			"options": "Item",
-			"width": 180,
+			"width": 170,
 		},
 		{
-			"fieldname": "opened_item_name",
-			"label": _("Opened Item Name"),
+			"fieldname": "description",
+			"label": _("Description"),
 			"fieldtype": "Data",
-			"width": 160,
-		},
-		{
-			"fieldname": "sealed_item",
-			"label": _("Sealed Item"),
-			"fieldtype": "Link",
-			"options": "Item",
-			"width": 160,
-		},
-		{
-			"fieldname": "sealed_item_name",
-			"label": _("Sealed Item Name"),
-			"fieldtype": "Data",
-			"width": 150,
+			"width": 220,
 		},
 		{
 			"fieldname": "warehouse",
@@ -70,7 +57,7 @@ def get_columns():
 		},
 		{
 			"fieldname": "sealed_batch",
-			"label": _("Sealed Batch"),
+			"label": _("Sealed Lot"),
 			"fieldtype": "Link",
 			"options": "Batch",
 			"width": 150,
@@ -80,6 +67,26 @@ def get_columns():
 			"label": _("Opened Date"),
 			"fieldtype": "Date",
 			"width": 100,
+		},
+		{
+			"fieldname": "stock_uom",
+			"label": _("Stock UOM"),
+			"fieldtype": "Link",
+			"options": "UOM",
+			"width": 80,
+		},
+		{
+			"fieldname": "opened_uom",
+			"label": _("Sub Unit UOM"),
+			"fieldtype": "Link",
+			"options": "UOM",
+			"width": 90,
+		},
+		{
+			"fieldname": "conversion_factor",
+			"label": _("Conversion Factor"),
+			"fieldtype": "Float",
+			"width": 90,
 		},
 		{
 			"fieldname": "units_per_pack",
@@ -107,9 +114,15 @@ def get_columns():
 		},
 		{
 			"fieldname": "quantity_remaining",
-			"label": _("Qty Remaining"),
+			"label": _("Qty Remaining (Sub Unit)"),
 			"fieldtype": "Float",
-			"width": 110,
+			"width": 130,
+		},
+		{
+			"fieldname": "stock_qty_remaining",
+			"label": _("Stock UOM Qty Remaining"),
+			"fieldtype": "Float",
+			"width": 130,
 		},
 		{
 			"fieldname": "value_remaining",

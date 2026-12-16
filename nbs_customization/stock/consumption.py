@@ -30,8 +30,6 @@ def validate(doc, method=None):
 	reason = _get_reason(doc)
 	_validate_context(doc, reason)
 	_validate_accounts(doc, reason)
-	if doc.docstatus == 1:
-		_validate_submit_role(doc, reason)
 
 
 def _tag_asset_repair(doc):
@@ -56,29 +54,32 @@ def _force_purpose(doc):
 		doc.purpose = purpose
 
 
-def _get_reason(doc):
-	reason_name = doc.get("custom_consumption_reason")
+def get_reason_for_entry(stock_entry_type, reason_name):
 	if not reason_name:
 		frappe.throw(
 			_("Consumption Reason is required for Stock Entry Type {0}.").format(
-				frappe.bold(doc.get("stock_entry_type"))
+				frappe.bold(stock_entry_type)
 			)
 		)
 
 	reason = frappe.get_doc("Stock Consumption Reason", reason_name)
-	if reason.stock_entry_type != doc.get("stock_entry_type"):
+	if reason.stock_entry_type != stock_entry_type:
 		frappe.throw(
 			_("Consumption Reason {0} belongs to Stock Entry Type {1}, not {2}.").format(
 				frappe.bold(reason_name),
 				frappe.bold(reason.stock_entry_type),
-				frappe.bold(doc.get("stock_entry_type")),
+				frappe.bold(stock_entry_type),
 			)
 		)
 	return reason
 
 
+def _get_reason(doc):
+	return get_reason_for_entry(doc.get("stock_entry_type"), doc.get("custom_consumption_reason"))
+
+
 def _apply_reason_accounts(doc, reason):
-	row = _company_account_row(doc, reason)
+	row = get_company_account_row(doc, reason)
 	for item in doc.get("items") or []:
 		item.expense_account = row.expense_account
 		item.cost_center = row.cost_center
@@ -102,13 +103,13 @@ def _validate_context(doc, reason):
 
 
 def _validate_accounts(doc, reason):
-	row = _company_account_row(doc, reason)
-	_validate_company_account(doc.company, row.expense_account, row.cost_center)
+	row = get_company_account_row(doc, reason)
+	validate_company_account(doc.company, row.expense_account, row.cost_center)
 	for item in doc.get("items") or []:
-		_validate_company_account(doc.company, item.expense_account, item.cost_center)
+		validate_company_account(doc.company, item.expense_account, item.cost_center)
 
 
-def _validate_company_account(company, expense_account, cost_center):
+def validate_company_account(company, expense_account, cost_center):
 	if not expense_account:
 		frappe.throw(_("Expense Account is required on every row."))
 	if not cost_center:
@@ -156,22 +157,7 @@ def _validate_company_account(company, expense_account, cost_center):
 		frappe.throw(_("Cost Center {0} must be an enabled cost center.").format(frappe.bold(cost_center)))
 
 
-def _validate_submit_role(doc, reason):
-	if frappe.session.user == "Administrator":
-		return
-
-	allowed_roles = {row.role for row in reason.roles}
-	user_roles = set(frappe.get_roles(frappe.session.user))
-	if not (allowed_roles & user_roles):
-		frappe.throw(
-			_("You need one of these roles to submit {0}: {1}.").format(
-				frappe.bold(doc.stock_entry_type), ", ".join(sorted(allowed_roles))
-			),
-			title=_("Not Permitted"),
-		)
-
-
-def _company_account_row(doc, reason):
+def get_company_account_row(doc, reason):
 	for row in reason.accounts:
 		if row.company == doc.company:
 			return row

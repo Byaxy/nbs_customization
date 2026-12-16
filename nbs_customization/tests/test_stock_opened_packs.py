@@ -6,6 +6,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, flt, getdate, today
 
 from nbs_customization.stock.setup import ensure_stock_consumption_setup
+from nbs_customization.stock.uom import get_conversion_factor
 from nbs_customization.stock.utils import get_opened_packs_warehouse
 from nbs_customization.tests.placement_fixtures import (
 	COMPANY,
@@ -13,104 +14,93 @@ from nbs_customization.tests.placement_fixtures import (
 	make_customer,
 )
 
-SEALED_UOM = "Box"
-OPENED_UOM = "Nos"
+PACK_UOM = "Box"
+SUB_UOM = "Nos"
 
 
 class TestOpenedPacks(IntegrationTestCase):
 	def setUp(self):
+		frappe.set_user("Administrator")
+		frappe.db.rollback()
 		ensure_stock_consumption_setup()
 		self.opened_warehouse = get_opened_packs_warehouse(COMPANY)
 		self.assertIsNotNone(self.opened_warehouse)
 
-	def test_open_pack_creates_linked_batch_and_cost(self):
-		sealed, opened = self._make_opened_pair("_TST-OP1")
-		sealed_expiry = add_days(today(), 60)
-		batch_no = self._make_batch(sealed, "SEALED-OP1", sealed_expiry)
-		self._receive_sealed(sealed, batch_no, qty=1, rate=250)
+	def test_open_pack_creates_child_batch_and_cost_for_same_item(self):
+		item = self._make_item("_TST-OP1")
+		sealed_batch = self._make_batch(item, "SEALED-OP1", add_days(today(), 60))
+		self._receive_sealed(item, sealed_batch, qty=1, rate=250)
 
-		se = self._open_pack(sealed, opened, batch_no, qty=25)
+		se = self._open_pack(item, sealed_batch, qty=25)
 		output_row = se.items[1]
 		opened_batch = output_row.batch_no
-		self.assertTrue(opened_batch)
-		self.assertEqual(opened_batch, f"{batch_no}-01")
+		self.assertEqual(opened_batch, f"{sealed_batch}-01")
+		self.assertEqual(output_row.item_code, item)
 
 		batch = frappe.get_doc("Batch", opened_batch)
-		self.assertEqual(batch.parent_batch, batch_no)
-		self.assertEqual(batch.item, opened)
+		self.assertEqual(batch.parent_batch, sealed_batch)
+		self.assertEqual(batch.item, item)
 		self.assertEqual(getdate(batch.expiry_date), getdate(add_days(today(), 10)))
 
 		sle = frappe.get_all(
 			"Stock Ledger Entry",
-			filters={
-				"item_code": opened,
-				"warehouse": self.opened_warehouse,
-				"is_cancelled": 0,
-			},
+			filters={"item_code": item, "warehouse": self.opened_warehouse, "is_cancelled": 0},
 			fields=["incoming_rate", "actual_qty"],
-			order_by="creation asc",
 			limit=1,
 		)
-		self.assertEqual(len(sle), 1)
 		self.assertEqual(flt(sle[0].incoming_rate), 10.0)
 		self.assertEqual(flt(sle[0].actual_qty), 25.0)
 
-	def test_opened_batch_consumption_and_remaining_qty(self):
-		sealed, opened = self._make_opened_pair("_TST-OP2")
-		sealed_batch = self._make_batch(sealed, "SEALED-OP2", add_days(today(), 60))
-		self._receive_sealed(sealed, sealed_batch, qty=1, rate=250)
-		se = self._open_pack(sealed, opened, sealed_batch, qty=25)
+	def test_consumption_and_remaining_quantity(self):
+		item = self._make_item("_TST-OP2")
+		sealed_batch = self._make_batch(item, "SEALED-OP2", add_days(today(), 60))
+		self._receive_sealed(item, sealed_batch, qty=1, rate=250)
+		se = self._open_pack(item, sealed_batch, qty=25)
 		opened_batch = se.items[1].batch_no
 
-		self._issue("Internal Consumption", "Testing and QC", opened, 5, opened_batch)
-		self._issue("Internal Consumption", "Testing and QC", opened, 5, opened_batch)
-		self.assertEqual(self._batch_remaining(opened_batch), 15.0)
-
+		self._issue("Internal Consumption", "Testing and QC", item, 5, opened_batch)
+		self._issue("Internal Consumption", "Testing and QC", item, 5, opened_batch)
+		self.assertEqual(self._batch_qty(opened_batch), 15.0)
 		with self.assertRaises(frappe.ValidationError):
-			self._issue("Internal Consumption", "Testing and QC", opened, 16, opened_batch)
+			self._issue("Internal Consumption", "Testing and QC", item, 16, opened_batch)
 
 	def test_expired_opened_batch_blocks_issue_but_allows_write_off(self):
-		sealed, opened = self._make_opened_pair("_TST-OP3")
-		sealed_batch = self._make_batch(sealed, "SEALED-OP3", add_days(today(), 60))
-		self._receive_sealed(sealed, sealed_batch, qty=1, rate=250)
-		se = self._open_pack(sealed, opened, sealed_batch, qty=25)
+		item = self._make_item("_TST-OP3")
+		sealed_batch = self._make_batch(item, "SEALED-OP3", add_days(today(), 60))
+		self._receive_sealed(item, sealed_batch, qty=1, rate=250)
+		se = self._open_pack(item, sealed_batch, qty=25)
 		opened_batch = se.items[1].batch_no
 		frappe.db.set_value("Batch", opened_batch, "expiry_date", add_days(today(), -1))
 
 		with self.assertRaises(frappe.ValidationError):
-			self._issue("Internal Consumption", "Testing and QC", opened, 1, opened_batch)
-
+			self._issue("Internal Consumption", "Testing and QC", item, 1, opened_batch)
 		customer = make_customer("_TST-OP3")
 		with self.assertRaises(frappe.ValidationError):
 			self._issue(
 				"Free Trial Issue",
 				"Customer trial",
-				opened,
+				item,
 				1,
 				opened_batch,
-				custom_customer=customer.name,
+				customer=customer.name,
 			)
-
-		write_off = self._issue("Opened Pack Write-off", "Residue write-off", opened, 1, opened_batch)
+		write_off = self._issue("Opened Pack Write-off", "Residue write-off", item, 1, opened_batch)
 		self.assertEqual(write_off.docstatus, 1)
 
 	def test_expired_sealed_batch_refuses_open_pack(self):
-		sealed, opened = self._make_opened_pair("_TST-OP4")
-		batch_no = self._make_batch(sealed, "SEALED-OP4", add_days(today(), 60))
-		self._receive_sealed(sealed, batch_no, qty=1, rate=250)
-		frappe.db.set_value("Batch", batch_no, "expiry_date", add_days(today(), -1))
-
+		item = self._make_item("_TST-OP4")
+		sealed_batch = self._make_batch(item, "SEALED-OP4", add_days(today(), 60))
+		self._receive_sealed(item, sealed_batch, qty=1, rate=250)
+		frappe.db.set_value("Batch", sealed_batch, "expiry_date", add_days(today(), -1))
 		with self.assertRaises(frappe.ValidationError):
-			self._open_pack(sealed, opened, batch_no, qty=25)
+			self._open_pack(item, sealed_batch, qty=25)
 
-	def test_not_for_sale_warehouse_guards_sales_and_transfers(self):
-		sealed, opened = self._make_opened_pair("_TST-OP5")
-		self._make_batch(sealed, "SEALED-OP5", add_days(today(), 60))
-		sealed_batch = "SEALED-OP5"
-		self._receive_sealed(sealed, sealed_batch, qty=1, rate=250)
-		se = self._open_pack(sealed, opened, sealed_batch, qty=25)
+	def test_not_for_sale_warehouse_guards(self):
+		item = self._make_item("_TST-OP5")
+		sealed_batch = self._make_batch(item, "SEALED-OP5", add_days(today(), 60))
+		self._receive_sealed(item, sealed_batch, qty=1, rate=250)
+		se = self._open_pack(item, sealed_batch, qty=25)
 		opened_batch = se.items[1].batch_no
-
 		customer = make_customer("_TST-OP5")
 
 		dn = frappe.get_doc(
@@ -119,14 +109,7 @@ class TestOpenedPacks(IntegrationTestCase):
 				"company": COMPANY,
 				"customer": customer.name,
 				"posting_date": today(),
-				"items": [
-					{
-						"item_code": sealed,
-						"qty": 1,
-						"rate": 100,
-						"warehouse": self.opened_warehouse,
-					}
-				],
+				"items": [{"item_code": item, "qty": 1, "rate": 100, "warehouse": self.opened_warehouse}],
 			}
 		)
 		with self.assertRaises(frappe.ValidationError):
@@ -139,14 +122,7 @@ class TestOpenedPacks(IntegrationTestCase):
 				"customer": customer.name,
 				"posting_date": today(),
 				"update_stock": 1,
-				"items": [
-					{
-						"item_code": sealed,
-						"qty": 1,
-						"rate": 100,
-						"warehouse": self.opened_warehouse,
-					}
-				],
+				"items": [{"item_code": item, "qty": 1, "rate": 100, "warehouse": self.opened_warehouse}],
 			}
 		)
 		with self.assertRaises(frappe.ValidationError):
@@ -159,14 +135,13 @@ class TestOpenedPacks(IntegrationTestCase):
 				"company": COMPANY,
 				"items": [
 					{
-						"item_code": opened,
+						"item_code": item,
 						"qty": 1,
-						"transfer_qty": 1,
-						"uom": OPENED_UOM,
+						"uom": SUB_UOM,
 						"s_warehouse": self.opened_warehouse,
 						"t_warehouse": WAREHOUSE,
-						"use_serial_batch_fields": 1,
 						"batch_no": opened_batch,
+						"use_serial_batch_fields": 1,
 					}
 				],
 			}
@@ -174,125 +149,87 @@ class TestOpenedPacks(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			transfer.insert()
 
-		simple_item = frappe.get_doc(
-			{
-				"doctype": "Item",
-				"item_code": "_TST-OP5-SIMPLE",
-				"item_group": "Products",
-				"is_stock_item": 1,
-				"stock_uom": OPENED_UOM,
-			}
-		).insert()
-
 		receipt = frappe.get_doc(
 			{
 				"doctype": "Stock Entry",
 				"stock_entry_type": "Material Receipt",
 				"company": COMPANY,
 				"t_warehouse": self.opened_warehouse,
-				"items": [
-					{
-						"item_code": simple_item.name,
-						"qty": 1,
-						"transfer_qty": 1,
-						"uom": OPENED_UOM,
-					}
-				],
+				"items": [{"item_code": item, "qty": 1, "uom": SUB_UOM}],
 			}
 		)
 		with self.assertRaises(frappe.ValidationError):
 			receipt.insert()
 
-	def test_cancel_open_pack_reverses_stock_and_next_batch_uses_next_suffix(self):
-		sealed, opened = self._make_opened_pair("_TST-OP7")
-		sealed_batch = self._make_batch(sealed, "SEALED-OP7", add_days(today(), 60))
-		self._receive_sealed(sealed, sealed_batch, qty=1, rate=250)
+	def test_open_pack_requires_same_item_and_safe_cancel_suffix(self):
+		item = self._make_item("_TST-OP6")
+		other = self._make_item("_TST-OP6B")
+		sealed_batch = self._make_batch(item, "SEALED-OP6", add_days(today(), 60))
+		other_batch = self._make_batch(other, "SEALED-OP6B", add_days(today(), 60))
+		self._receive_sealed(item, sealed_batch, qty=1, rate=250)
+		self._receive_sealed(other, other_batch, qty=1, rate=250)
 
-		first = self._open_pack(sealed, opened, sealed_batch, qty=25)
-		first_batch = first.items[1].batch_no
-		first.cancel()
+		bad = frappe.get_doc(
+			{
+				"doctype": "Stock Entry",
+				"stock_entry_type": "Open Pack",
+				"company": COMPANY,
+				"items": [
+					{
+						"item_code": item,
+						"qty": 1,
+						"uom": PACK_UOM,
+						"s_warehouse": WAREHOUSE,
+						"batch_no": sealed_batch,
+						"use_serial_batch_fields": 1,
+					},
+					{
+						"item_code": other,
+						"qty": 25,
+						"uom": SUB_UOM,
+						"t_warehouse": self.opened_warehouse,
+					},
+				],
+			}
+		)
+		with self.assertRaises(frappe.ValidationError):
+			bad.insert()
 
-		remaining = frappe.db.sql(
-			"""
-			select coalesce(sum(sle.actual_qty), 0)
-			from `tabStock Ledger Entry` sle
-			where sle.item_code = %s and sle.warehouse = %s
-				and ifnull(sle.is_cancelled, 0) = 0
-			""",
-			(opened, self.opened_warehouse),
-		)[0][0]
-		self.assertEqual(flt(remaining), 0.0)
-		self.assertEqual(flt(self._batch_remaining(first_batch)), 0.0)
-
-		second = self._open_pack(sealed, opened, sealed_batch, qty=25)
+		first = self._open_pack(item, sealed_batch, qty=25)
+		frappe.get_doc("Stock Entry", first.name).cancel()
+		self.assertEqual(self._batch_qty(first.items[1].batch_no), 0.0)
+		second = self._open_pack(item, sealed_batch, qty=25)
 		self.assertEqual(second.items[1].batch_no, f"{sealed_batch}-02")
-
-	def test_opened_item_setup_validation(self):
-		bad_sales = self._make_item("_TST-OP6-SALES", stock_uom=OPENED_UOM, has_batch_no=1, is_sales_item=1)
-		with self.assertRaises(frappe.ValidationError):
-			self._make_item(
-				"_TST-OP6-SEALED-A",
-				stock_uom=SEALED_UOM,
-				custom_opened_item=bad_sales.name,
-			)
-
-		bad_batch = self._make_item("_TST-OP6-NOBATCH", stock_uom=OPENED_UOM, has_batch_no=0, is_sales_item=0)
-		with self.assertRaises(frappe.ValidationError):
-			self._make_item(
-				"_TST-OP6-SEALED-B",
-				stock_uom=SEALED_UOM,
-				custom_opened_item=bad_batch.name,
-			)
-
-		bad_uom = self._make_item("_TST-OP6-SAMEUOM", stock_uom=SEALED_UOM, has_batch_no=1, is_sales_item=0)
-		with self.assertRaises(frappe.ValidationError):
-			self._make_item(
-				"_TST-OP6-SEALED-C",
-				stock_uom=SEALED_UOM,
-				custom_opened_item=bad_uom.name,
-			)
-
-		_sealed, opened = self._make_opened_pair("_TST-OP6")
-		opened_doc = frappe.get_doc("Item", opened)
-		opened_doc.is_sales_item = 1
-		with self.assertRaises(frappe.ValidationError):
-			opened_doc.save()
 
 	# ------------------------------------------------------------------
 	# Helpers
 	# ------------------------------------------------------------------
 
-	def _make_item(self, item_code, **kwargs):
-		data = {
-			"doctype": "Item",
-			"item_code": item_code,
-			"item_group": "Products",
-			"is_stock_item": 1,
-			"stock_uom": OPENED_UOM,
-		}
-		data.update(kwargs)
-		return frappe.get_doc(data).insert()
-
-	def _make_opened_pair(self, prefix):
-		opened = self._make_item(
-			f"{prefix}-OPENED",
-			stock_uom=OPENED_UOM,
-			has_batch_no=1,
-			create_new_batch=1,
-			is_sales_item=0,
+	def _make_item(self, item_code):
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "Item",
+					"item_code": item_code,
+					"item_group": "Products",
+					"is_stock_item": 1,
+					"stock_uom": SUB_UOM,
+					"is_sales_item": 1,
+					"has_batch_no": 1,
+					"has_expiry_date": 1,
+					"custom_in_use_days": 10,
+					"purchase_uom": PACK_UOM,
+					"sales_uom": PACK_UOM,
+					"uoms": [
+						{"uom": SUB_UOM, "conversion_factor": 1},
+						{"uom": PACK_UOM, "conversion_factor": 25},
+					],
+					"item_defaults": [{"company": COMPANY, "default_warehouse": WAREHOUSE}],
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
 		)
-		sealed = self._make_item(
-			f"{prefix}-SEALED",
-			stock_uom=SEALED_UOM,
-			has_batch_no=1,
-			has_expiry_date=1,
-			is_sales_item=1,
-			custom_opened_item=opened.name,
-			custom_units_per_pack=25,
-			custom_in_use_days=10,
-			item_defaults=[{"company": COMPANY, "default_warehouse": WAREHOUSE}],
-		)
-		return sealed.name, opened.name
 
 	def _make_batch(self, item, batch_id, expiry_date):
 		batch = frappe.get_doc(
@@ -309,6 +246,7 @@ class TestOpenedPacks(IntegrationTestCase):
 		return batch.name
 
 	def _receive_sealed(self, item, batch_no, qty=1, rate=250):
+		factor = get_conversion_factor(item, PACK_UOM)
 		se = frappe.get_doc(
 			{
 				"doctype": "Stock Entry",
@@ -319,19 +257,19 @@ class TestOpenedPacks(IntegrationTestCase):
 					{
 						"item_code": item,
 						"qty": qty,
-						"transfer_qty": qty,
-						"uom": SEALED_UOM,
-						"basic_rate": rate,
-						"use_serial_batch_fields": 1,
+						"uom": PACK_UOM,
+						"conversion_factor": factor,
+						"basic_rate": flt(rate) / factor,
 						"batch_no": batch_no,
+						"use_serial_batch_fields": 1,
 					}
 				],
 			}
-		).insert()
+		).insert(ignore_permissions=True)
 		se.submit()
 		return se
 
-	def _open_pack(self, sealed_item, opened_item, sealed_batch, qty=25):
+	def _open_pack(self, item, sealed_batch, qty=25):
 		se = frappe.get_doc(
 			{
 				"doctype": "Stock Entry",
@@ -339,24 +277,22 @@ class TestOpenedPacks(IntegrationTestCase):
 				"company": COMPANY,
 				"items": [
 					{
-						"item_code": sealed_item,
+						"item_code": item,
 						"qty": 1,
-						"transfer_qty": 1,
-						"uom": SEALED_UOM,
+						"uom": PACK_UOM,
 						"s_warehouse": WAREHOUSE,
-						"use_serial_batch_fields": 1,
 						"batch_no": sealed_batch,
+						"use_serial_batch_fields": 1,
 					},
 					{
-						"item_code": opened_item,
+						"item_code": item,
 						"qty": qty,
-						"transfer_qty": qty,
-						"uom": OPENED_UOM,
+						"uom": SUB_UOM,
 						"t_warehouse": self.opened_warehouse,
 					},
 				],
 			}
-		).insert()
+		).insert(ignore_permissions=True)
 		se.submit()
 		se.reload()
 		return se
@@ -368,8 +304,7 @@ class TestOpenedPacks(IntegrationTestCase):
 		item,
 		qty,
 		batch_no,
-		from_warehouse=None,
-		custom_customer=None,
+		customer=None,
 	):
 		data = {
 			"doctype": "Stock Entry",
@@ -380,28 +315,28 @@ class TestOpenedPacks(IntegrationTestCase):
 				{
 					"item_code": item,
 					"qty": qty,
-					"transfer_qty": qty,
-					"uom": OPENED_UOM,
-					"s_warehouse": from_warehouse or self.opened_warehouse,
-					"use_serial_batch_fields": 1,
+					"uom": SUB_UOM,
+					"s_warehouse": self.opened_warehouse,
 					"batch_no": batch_no,
+					"use_serial_batch_fields": 1,
 				}
 			],
 		}
-		if custom_customer:
-			data["custom_customer"] = custom_customer
-		se = frappe.get_doc(data).insert()
+		if customer:
+			data["custom_customer"] = customer
+		se = frappe.get_doc(data).insert(ignore_permissions=True)
 		se.submit()
 		return se
 
-	def _batch_remaining(self, batch_no):
+	def _batch_qty(self, batch_no):
 		value = frappe.db.sql(
 			"""
-			select sum(sbe.qty)
+			select coalesce(sum(sbe.qty), 0)
 			from `tabSerial and Batch Entry` sbe
 			inner join `tabSerial and Batch Bundle` sbb on sbb.name = sbe.parent
-			where sbe.batch_no = %s and sbb.docstatus = 1 and ifnull(sbb.is_cancelled, 0) = 0
+			where sbe.batch_no = %(batch_no)s and sbb.docstatus = 1
+				and ifnull(sbb.is_cancelled, 0) = 0
 			""",
-			batch_no,
+			{"batch_no": batch_no},
 		)
-		return flt(value[0][0]) if value and value[0] else 0.0
+		return flt(value[0][0]) if value else 0.0

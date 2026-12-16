@@ -12,8 +12,6 @@
   "stock_entry_type",
   "require_customer",
   "require_analyzer",
-  "section_break_roles",
-  "roles",
   "section_break_accounts",
   "accounts"
  ],
@@ -49,18 +47,6 @@
    "fieldname": "require_analyzer",
    "fieldtype": "Check",
    "label": "Require Analyzer"
-  },
-  {
-   "fieldname": "section_break_roles",
-   "fieldtype": "Section Break",
-   "label": "Allowed Roles"
-  },
-  {
-   "fieldname": "roles",
-   "fieldtype": "Table",
-   "label": "Roles",
-   "options": "Stock Consumption Role",
-   "reqd": 1
   },
   {
    "fieldname": "section_break_accounts",

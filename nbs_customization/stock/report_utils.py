@@ -5,7 +5,15 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.utils import flt, getdate, today
+from frappe.utils import flt, getdate, strip_html, today
+
+from nbs_customization.stock.uom import (
+	get_conversion_factor,
+	get_default_opened_uom,
+	get_openable_uoms,
+	get_pack_uom,
+	get_units_per_pack,
+)
 
 CONSUMPTION_TYPES = (
 	"Internal Consumption",
@@ -23,7 +31,7 @@ def validate_filters(filters):
 			frappe.throw(_("From Date cannot be after To Date"))
 
 
-def get_opened_batch_balances(company, from_date=None, to_date=None, warehouse=None, opened_item=None):
+def get_opened_batch_balances(company, from_date=None, to_date=None, warehouse=None, item_code=None):
 	params = {"company": company}
 	conditions = [
 		"sle.is_cancelled = 0",
@@ -37,9 +45,9 @@ def get_opened_batch_balances(company, from_date=None, to_date=None, warehouse=N
 	if warehouse:
 		conditions.append("sle.warehouse = %(warehouse)s")
 		params["warehouse"] = warehouse
-	if opened_item:
-		conditions.append("sle.item_code = %(opened_item)s")
-		params["opened_item"] = opened_item
+	if item_code:
+		conditions.append("sle.item_code = %(item_code)s")
+		params["item_code"] = item_code
 
 	where = " and ".join(conditions)
 	rows = frappe.db.sql(
@@ -76,28 +84,16 @@ def get_opened_batch_balances(company, from_date=None, to_date=None, warehouse=N
 		for row in frappe.get_all(
 			"Batch",
 			filters={"name": ("in", list(batch_nos))},
-			fields=["name", "item", "parent_batch", "expiry_date"],
+			fields=["name", "parent_batch", "expiry_date"],
 		)
 	}
-	sealed_batch_nos = {row.parent_batch for row in batch_info.values() if row.parent_batch} - set(batch_info)
-	if sealed_batch_nos:
-		batch_info.update(
-			{
-				row.name: row
-				for row in frappe.get_all(
-					"Batch",
-					filters={"name": ("in", list(sealed_batch_nos))},
-					fields=["name", "item", "parent_batch", "expiry_date"],
-				)
-			}
-		)
-	item_codes = {row.item_code for row in rows} | {batch.item for batch in batch_info.values()}
+	item_codes = {row.item_code for row in rows}
 	item_info = {
 		row.name: row
 		for row in frappe.get_all(
 			"Item",
 			filters={"name": ("in", list(item_codes))},
-			fields=["name", "item_name", "stock_uom", "custom_units_per_pack"],
+			fields=["name", "item_name", "description", "stock_uom"],
 		)
 	}
 
@@ -135,14 +131,19 @@ def get_opened_batch_balances(company, from_date=None, to_date=None, warehouse=N
 			if not entry.last_issue_date or posting_date > entry.last_issue_date:
 				entry.last_issue_date = posting_date
 
+	item_uom = {}
+	for code in item_codes:
+		opened_uom = get_default_opened_uom(code)
+		item_uom[code] = {
+			"opened_uom": opened_uom,
+			"factor": get_conversion_factor(code, opened_uom),
+			"units_per_pack": get_units_per_pack(code, get_pack_uom(code), opened_uom),
+		}
+
 	data = []
 	now = getdate(today())
-	for (item_code, batch_no), totals in grouped.items():
+	for (item, batch_no), totals in grouped.items():
 		batch = batch_info.get(batch_no)
-		sealed_batch = batch.parent_batch if batch else None
-		sealed_item = (
-			batch_info.get(sealed_batch).item if sealed_batch and sealed_batch in batch_info else item_code
-		)
 		if from_date and totals.opened_date and totals.opened_date < getdate(from_date):
 			continue
 
@@ -154,26 +155,30 @@ def get_opened_batch_balances(company, from_date=None, to_date=None, warehouse=N
 		else:
 			status = "Open"
 
-		opened_doc = item_info.get(item_code, frappe._dict())
-		sealed_doc = item_info.get(sealed_item, frappe._dict())
+		doc = item_info.get(item, frappe._dict())
+		description = strip_html(doc.get("description") or doc.get("item_name") or item)
+		uom = item_uom.get(item, {"opened_uom": doc.stock_uom, "factor": 1, "units_per_pack": 1})
+		factor = uom["factor"] or 1
 		data.append(
 			frappe._dict(
 				{
-					"opened_item": item_code,
-					"opened_item_name": opened_doc.get("item_name"),
-					"sealed_item": sealed_item,
-					"sealed_item_name": sealed_doc.get("item_name"),
-					"stock_uom": opened_doc.get("stock_uom"),
-					"warehouse": warehouse_map.get((item_code, batch_no)),
+					"item": item,
+					"item_name": doc.get("item_name"),
+					"description": description,
+					"stock_uom": doc.get("stock_uom"),
+					"opened_uom": uom["opened_uom"],
+					"conversion_factor": factor,
+					"units_per_pack": flt(uom["units_per_pack"]),
+					"warehouse": warehouse_map.get((item, batch_no)),
 					"opened_batch": batch_no,
-					"sealed_batch": sealed_batch,
+					"sealed_batch": batch.parent_batch if batch else None,
 					"opened_date": totals.opened_date,
 					"last_issue_date": totals.last_issue_date,
-					"units_per_pack": flt(sealed_doc.get("custom_units_per_pack")),
-					"quantity_opened": flt(totals.opened_qty),
-					"quantity_used": flt(totals.used_qty),
-					"quantity_written_off": flt(totals.written_off_qty),
-					"quantity_remaining": flt(totals.remaining_qty),
+					"quantity_opened": flt(totals.opened_qty / factor),
+					"quantity_used": flt(totals.used_qty / factor),
+					"quantity_written_off": flt(totals.written_off_qty / factor),
+					"quantity_remaining": flt(totals.remaining_qty / factor),
+					"stock_qty_remaining": flt(totals.remaining_qty),
 					"value_remaining": flt(totals.remaining_value),
 					"expiry_date": expiry_date,
 					"status": status,
@@ -227,13 +232,19 @@ def get_consumed_group_gl_balance(company, from_date=None, to_date=None):
 	return flt(value[0][0]) if value else 0.0
 
 
-def get_sealed_item_map():
-	"""Map opened item code -> sealed item code."""
-	return {
-		row.custom_opened_item: row.name
-		for row in frappe.get_all(
-			"Item",
-			filters={"custom_opened_item": ("is", "set")},
-			fields=["name", "custom_opened_item"],
-		)
-	}
+def get_configured_openable_items():
+	parents = frappe.get_all(
+		"UOM Conversion Detail",
+		filters={"parenttype": "Item"},
+		fields=["parent"],
+		pluck="parent",
+		distinct=True,
+	)
+	if not parents:
+		return []
+	items = frappe.get_all(
+		"Item",
+		filters={"name": ("in", parents), "has_batch_no": 1, "is_stock_item": 1, "disabled": 0},
+		fields=["name", "item_name", "description", "stock_uom"],
+	)
+	return [row for row in items if len(get_openable_uoms(row.name)) > 1]

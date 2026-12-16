@@ -15,7 +15,7 @@
  "name": "Stock Consumption Summary",
  "owner": "Administrator",
  "prepared_report": 0,
- "ref_doctype": "Stock Entry",
+ "ref_doctype": "Stock Consumption",
  "report_name": "Stock Consumption Summary",
  "report_type": "Script Report",
  "roles": [

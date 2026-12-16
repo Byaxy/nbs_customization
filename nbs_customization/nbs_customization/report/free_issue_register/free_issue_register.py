@@ -5,7 +5,7 @@ from collections import defaultdict
 
 import frappe
 from frappe import _
-from frappe.utils import escape_html, flt, fmt_money
+from frappe.utils import escape_html, flt, fmt_money, strip_html
 
 from nbs_customization.stock.report_utils import (
 	CONSUMPTION_TYPES,
@@ -25,118 +25,80 @@ def execute(filters=None):
 
 def get_rows(filters):
 	conditions = [
-		"se.docstatus = 1",
-		"se.company = %(company)s",
-		"se.stock_entry_type in %(consumption_types)s",
+		"sc.docstatus = 1",
+		"sc.company = %(company)s",
+		"sc.transaction_type in %(consumption_types)s",
 	]
 	params = {"company": filters.company, "consumption_types": CONSUMPTION_TYPES}
 
 	if filters.get("from_date"):
-		conditions.append("se.posting_date >= %(from_date)s")
+		conditions.append("sc.posting_date >= %(from_date)s")
 		params["from_date"] = filters.from_date
 	if filters.get("to_date"):
-		conditions.append("se.posting_date <= %(to_date)s")
+		conditions.append("sc.posting_date <= %(to_date)s")
 		params["to_date"] = filters.to_date
 	if filters.get("stock_entry_type"):
-		conditions.append("se.stock_entry_type = %(stock_entry_type)s")
+		conditions.append("sc.transaction_type = %(stock_entry_type)s")
 		params["stock_entry_type"] = filters.stock_entry_type
 	if filters.get("reason"):
-		conditions.append("se.custom_consumption_reason = %(reason)s")
+		conditions.append("sc.consumption_reason = %(reason)s")
 		params["reason"] = filters.reason
 	if filters.get("customer"):
-		conditions.append("se.custom_customer = %(customer)s")
+		conditions.append("sc.customer = %(customer)s")
 		params["customer"] = filters.customer
 	if filters.get("analyzer_type"):
-		conditions.append("se.custom_analyzer_type = %(analyzer_type)s")
+		conditions.append("sc.analyzer_type = %(analyzer_type)s")
 		params["analyzer_type"] = filters.analyzer_type
 	if filters.get("analyzer"):
-		conditions.append("se.custom_analyzer = %(analyzer)s")
+		conditions.append("sc.analyzer = %(analyzer)s")
 		params["analyzer"] = filters.analyzer
 	if filters.get("item"):
-		conditions.append("sei.item_code = %(item)s")
+		conditions.append("sci.item_code = %(item)s")
 		params["item"] = filters.item
 	if filters.get("trial_outcome"):
-		conditions.append(
-			"se.stock_entry_type = 'Free Trial Issue' and se.custom_trial_outcome = %(trial_outcome)s"
-		)
+		conditions.append("sc.transaction_type = 'Free Trial Issue' and sc.trial_outcome = %(trial_outcome)s")
 		params["trial_outcome"] = filters.trial_outcome
 
 	rows = frappe.db.sql(
 		f"""
 		select
-			se.name as stock_entry,
-			se.posting_date,
-			se.company,
-			se.stock_entry_type,
-			se.custom_consumption_reason as reason,
-			se.custom_customer as customer,
-			se.custom_analyzer_type as analyzer_type,
-			se.custom_analyzer as analyzer,
-			case when se.stock_entry_type = 'Free Trial Issue'
-				then se.custom_trial_outcome end as trial_outcome,
-			se.custom_converted_sales_order as converted_sales_order,
-			sei.item_code as item,
-			sei.item_name,
-			sei.qty,
-			sei.uom,
-			sei.transfer_qty as stock_qty,
-			coalesce(sei.amount, 0) as value,
-			sei.batch_no,
-			sei.serial_and_batch_bundle
-		from `tabStock Entry` se
-		inner join `tabStock Entry Detail` sei on sei.parent = se.name
+			sc.name as stock_consumption,
+			sc.stock_entry,
+			sc.posting_date,
+			sc.company,
+			sc.transaction_type as stock_entry_type,
+			sc.consumption_reason as reason,
+			sc.customer,
+			sc.analyzer_type,
+			sc.analyzer,
+			case when sc.transaction_type = 'Free Trial Issue'
+				then sc.trial_outcome end as trial_outcome,
+			sc.converted_sales_order,
+			sci.item_code as item,
+			sci.item_name,
+			coalesce(
+				nullif(sci.description, ''), nullif(i.description, ''), sci.item_name, sci.item_code
+			) as description,
+			sci.qty,
+			sci.uom,
+			sci.stock_qty,
+			sci.valuation_rate,
+			coalesce(sci.amount, 0) as value,
+			sci.batch_no as batch,
+			coalesce(nullif(b.parent_batch, ''), sci.batch_no) as sealed_lot
+		from `tabStock Consumption` sc
+		inner join `tabStock Consumption Item` sci on sci.parent = sc.name
+		left join `tabItem` i on i.name = sci.item_code
+		left join `tabBatch` b on b.name = sci.batch_no
 		where {" and ".join(conditions)}
-		order by se.posting_date, se.posting_time, se.name, sei.idx
+		order by sc.posting_date, sc.creation, sci.idx
 		""",
 		params,
 		as_dict=True,
 	)
-	_enrich_batches(rows)
+	for row in rows:
+		row.description = strip_html(row.description or "")
 	return rows
-
-
-def _enrich_batches(rows):
-	bundles = {row.serial_and_batch_bundle for row in rows if row.serial_and_batch_bundle}
-	bundle_batches = defaultdict(set)
-	if bundles:
-		for entry in frappe.get_all(
-			"Serial and Batch Entry",
-			filters={"parent": ("in", list(bundles)), "batch_no": ("is", "set")},
-			fields=["parent", "batch_no"],
-			order_by="idx asc",
-		):
-			bundle_batches[entry.parent].add(entry.batch_no)
-
-	row_batches = {}
-	all_batches = set()
-	for index, row in enumerate(rows):
-		batches = set(bundle_batches.get(row.serial_and_batch_bundle, set()))
-		if row.batch_no:
-			batches.add(row.batch_no)
-		row_batches[index] = sorted(batches)
-		all_batches.update(batches)
-
-	batch_map = {}
-	if all_batches:
-		batch_map = {
-			row.name: row
-			for row in frappe.get_all(
-				"Batch",
-				filters={"name": ("in", list(all_batches))},
-				fields=["name", "parent_batch"],
-			)
-		}
-
-	for index, row in enumerate(rows):
-		batches = row_batches[index]
-		sealed_lots = sorted(
-			{
-				(batch_map.get(batch).parent_batch if batch in batch_map else None) or batch
-				for batch in batches
-			}
-		)
-		row["batch"] = ", ".join(batches)
-		row["sealed_lot"] = ", ".join(sealed_lots)
 
 
 def get_summary(filters, rows):
@@ -145,7 +107,7 @@ def get_summary(filters, rows):
 		filters.company, filters.get("from_date"), filters.get("to_date")
 	)
 	pending_trials = {
-		row.stock_entry
+		row.stock_consumption
 		for row in rows
 		if row.stock_entry_type == "Free Trial Issue" and row.trial_outcome == "Pending"
 	}
@@ -189,7 +151,7 @@ def get_message(rows, summary, filters):
 	for row in rows:
 		value = flt(row.value)
 		by_reason[row.reason or _("Unspecified")] += value
-		by_item[row.item_name or row.item] += value
+		by_item[row.description or row.item_name or row.item] += value
 		if row.customer:
 			by_customer[row.customer] += value
 		if row.posting_date:
@@ -243,8 +205,22 @@ def get_columns():
 			"width": 100,
 		},
 		{
+			"fieldname": "stock_consumption",
+			"label": _("Stock Consumption"),
+			"fieldtype": "Link",
+			"options": "Stock Consumption",
+			"width": 150,
+		},
+		{
+			"fieldname": "stock_entry",
+			"label": _("Stock Entry"),
+			"fieldtype": "Link",
+			"options": "Stock Entry",
+			"width": 150,
+		},
+		{
 			"fieldname": "stock_entry_type",
-			"label": _("Stock Entry Type"),
+			"label": _("Transaction Type"),
 			"fieldtype": "Link",
 			"options": "Stock Entry Type",
 			"width": 150,
@@ -277,22 +253,23 @@ def get_columns():
 		},
 		{
 			"fieldname": "item",
-			"label": _("Item"),
+			"label": _("Item Code"),
 			"fieldtype": "Link",
 			"options": "Item",
 			"width": 160,
 		},
 		{
-			"fieldname": "item_name",
-			"label": _("Item Name"),
+			"fieldname": "description",
+			"label": _("Description"),
 			"fieldtype": "Data",
-			"width": 160,
+			"width": 220,
 		},
 		{
 			"fieldname": "batch",
 			"label": _("Batch"),
-			"fieldtype": "Data",
-			"width": 160,
+			"fieldtype": "Link",
+			"options": "Batch",
+			"width": 150,
 		},
 		{
 			"fieldname": "sealed_lot",
@@ -320,6 +297,12 @@ def get_columns():
 			"width": 100,
 		},
 		{
+			"fieldname": "valuation_rate",
+			"label": _("Valuation Rate"),
+			"fieldtype": "Currency",
+			"width": 110,
+		},
+		{
 			"fieldname": "value",
 			"label": _("Value"),
 			"fieldtype": "Currency",
@@ -336,13 +319,6 @@ def get_columns():
 			"label": _("Converted Sales Order"),
 			"fieldtype": "Link",
 			"options": "Sales Order",
-			"width": 150,
-		},
-		{
-			"fieldname": "stock_entry",
-			"label": _("Stock Entry"),
-			"fieldtype": "Link",
-			"options": "Stock Entry",
 			"width": 150,
 		},
 	]

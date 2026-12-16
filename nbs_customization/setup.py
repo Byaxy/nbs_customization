@@ -58,7 +58,20 @@ NBS_SIDEBAR_PLACEMENTS = {
 		("Carrier", "Carrier", "DocType", "truck", "Inbound Shipment"),
 	],
 	"Stock": [
-		("Item Pricing Settings", "Item Pricing Settings", "DocType", "settings", "Delivery Note"),
+		(
+			"Stock Consumption",
+			"Stock Consumption",
+			"DocType",
+			"clipboard-list",
+			"Delivery Note",
+		),
+		(
+			"Item Pricing Settings",
+			"Item Pricing Settings",
+			"DocType",
+			"settings",
+			"Stock Consumption",
+		),
 		("Placement Settings", "Placement Settings", "DocType", "settings", "Item Pricing Settings"),
 		("Item Type", "Item Type", "DocType", "package", "Unit of Measure (UOM)"),
 		("Analyzer Type", "Analyzer Type", "DocType", "list", "Item Type"),
@@ -78,7 +91,7 @@ NBS_SIDEBAR_PLACEMENTS = {
 			"Opened Pack Balance",
 			"Report",
 			"package-open",
-			"Stock Consumption Reason",
+			"Stock Analytics",
 		),
 		(
 			"Opened Item Summary",

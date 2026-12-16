@@ -15,7 +15,6 @@ ALLOWED_STOCK_ENTRY_TYPES = (
 class StockConsumptionReason(Document):
 	def validate(self):
 		self._validate_entry_type()
-		self._validate_roles()
 		self._validate_accounts()
 
 	def _validate_entry_type(self):
@@ -23,16 +22,6 @@ class StockConsumptionReason(Document):
 			frappe.throw(
 				_("Stock Entry Type must be one of: {0}.").format(", ".join(ALLOWED_STOCK_ENTRY_TYPES))
 			)
-
-	def _validate_roles(self):
-		if not self.get("roles"):
-			frappe.throw(_("Select at least one allowed role."))
-
-		seen = set()
-		for row in self.roles:
-			if row.role in seen:
-				frappe.throw(_("Role {0} is duplicated.").format(frappe.bold(row.role)))
-			seen.add(row.role)
 
 	def _validate_accounts(self):
 		if not self.get("accounts"):

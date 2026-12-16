@@ -1,16 +1,11 @@
 # Copyright (c) 2026, Charles Byakutaga/NBS and contributors
 # For license information, please see license.txt
 
-from unittest.mock import patch
-
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import flt, today
 
-from nbs_customization.stock.consumption import (
-	_validate_submit_role,
-	before_validate,
-)
+from nbs_customization.stock.consumption import before_validate
 from nbs_customization.stock.setup import ensure_stock_consumption_setup
 from nbs_customization.tests.placement_fixtures import (
 	COMPANY,
@@ -177,34 +172,25 @@ class TestStockConsumption(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			mismatch_doc.insert()
 
-	def test_role_check_blocks_submit_when_role_missing(self):
-		reason = frappe.get_doc("Stock Consumption Reason", "Customer trial")
-		doc = frappe._dict(stock_entry_type="Free Trial Issue")
+	def test_trial_outcome_is_editable_after_submit(self):
+		item = self._make_item("_TST-SC-ED")
+		self._receive_stock(item, qty=5, rate=100)
+		customer = make_customer("_TST-SC-ED")
 
-		with (
-			patch(
-				"nbs_customization.stock.consumption.frappe.session",
-				frappe._dict(user="test@example.com"),
-			),
-			patch(
-				"nbs_customization.stock.consumption.frappe.get_roles",
-				return_value=["Sales User"],
-			),
-		):
-			with self.assertRaises(frappe.ValidationError):
-				_validate_submit_role(doc, reason)
+		se = self._make_consumption_entry(
+			"Free Trial Issue",
+			"Customer trial",
+			item,
+			qty=1,
+			custom_customer=customer.name,
+		)
+		se.reload()
+		self.assertEqual(se.custom_trial_outcome, "Pending")
 
-		with (
-			patch(
-				"nbs_customization.stock.consumption.frappe.session",
-				frappe._dict(user="test@example.com"),
-			),
-			patch(
-				"nbs_customization.stock.consumption.frappe.get_roles",
-				return_value=["Sales Manager"],
-			),
-		):
-			_validate_submit_role(doc, reason)
+		se.custom_trial_outcome = "Converted"
+		se.save(ignore_permissions=True)
+		se.reload()
+		self.assertEqual(se.custom_trial_outcome, "Converted")
 
 	def test_asset_repair_material_issue_is_tagged(self):
 		doc = frappe._dict(

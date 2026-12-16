@@ -3,7 +3,7 @@
 
 import frappe
 from frappe import _
-from frappe.utils import getdate, today
+from frappe.utils import getdate, strip_html, today
 
 
 def get_row_batches(row):
@@ -47,3 +47,14 @@ def is_not_for_sale(warehouse):
 
 def is_opened_packs_warehouse(warehouse):
 	return bool(warehouse and frappe.db.get_value("Warehouse", warehouse, "custom_is_opened_packs_warehouse"))
+
+
+def clean_item_description(description, item_name=None, item_code=None):
+	return strip_html(description or item_name or item_code or "").strip()
+
+
+def get_item_description(item_code, item_name=None):
+	if not item_code:
+		return ""
+	description = frappe.get_cached_value("Item", item_code, "description")
+	return clean_item_description(description, item_name, item_code)

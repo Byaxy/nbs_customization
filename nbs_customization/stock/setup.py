@@ -23,38 +23,32 @@ SEED_REASONS = (
 		"stock_entry_type": "Internal Consumption",
 		"require_analyzer": 1,
 		"account_name": "Internal Consumption",
-		"roles": ("Stock User", "Stock Manager"),
 	},
 	{
 		"reason_name": "Repair and service",
 		"stock_entry_type": "Internal Consumption",
 		"account_name": "Internal Consumption",
-		"roles": ("Stock User", "Stock Manager"),
 	},
 	{
 		"reason_name": "Testing and QC",
 		"stock_entry_type": "Internal Consumption",
 		"account_name": "Internal Consumption",
-		"roles": ("Stock User", "Stock Manager"),
 	},
 	{
 		"reason_name": "Customer trial",
 		"stock_entry_type": "Free Trial Issue",
 		"require_customer": 1,
 		"account_name": "Customer Trial Issues",
-		"roles": ("Sales Manager", "Stock Manager"),
 	},
 	{
 		"reason_name": "Residue write-off",
 		"stock_entry_type": "Opened Pack Write-off",
 		"account_name": "Opened Pack Residue",
-		"roles": ("Stock Manager", "Accounts Manager"),
 	},
 	{
 		"reason_name": "Expired or spoiled",
 		"stock_entry_type": "Opened Pack Write-off",
 		"account_name": "Opened Pack Residue",
-		"roles": ("Stock Manager", "Accounts Manager"),
 	},
 )
 
@@ -65,6 +59,15 @@ def ensure_stock_consumption_setup():
 	if company_accounts:
 		ensure_reasons(company_accounts)
 	ensure_opened_pack_warehouses()
+	ensure_stock_consumption_reports()
+
+
+def ensure_stock_consumption_reports():
+	for name in ("Free Issue Register", "Stock Consumption Summary"):
+		if not frappe.db.exists("Report", name):
+			continue
+		if frappe.db.get_value("Report", name, "ref_doctype") != "Stock Consumption":
+			frappe.db.set_value("Report", name, "ref_doctype", "Stock Consumption")
 
 
 def ensure_stock_entry_types():
@@ -168,7 +171,6 @@ def ensure_reasons(company_accounts):
 				"stock_entry_type": seed["stock_entry_type"],
 				"require_customer": seed.get("require_customer", 0),
 				"require_analyzer": seed.get("require_analyzer", 0),
-				"roles": [{"role": role} for role in _existing_roles(seed["roles"])],
 				"accounts": _account_rows(seed, company_accounts),
 			}
 		).insert(ignore_permissions=True)
@@ -205,11 +207,6 @@ def _account_rows(seed, company_accounts):
 		}
 		for company, accounts in company_accounts.items()
 	]
-
-
-def _existing_roles(roles):
-	found = [role for role in roles if frappe.db.exists("Role", role)]
-	return found or ["System Manager"]
 
 
 def _find_expense_group(company):

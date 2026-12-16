@@ -36,8 +36,8 @@ frappe.query_reports["Opened Pack Balance"] = {
 			},
 		},
 		{
-			fieldname: "opened_item",
-			label: __("Opened Item"),
+			fieldname: "item",
+			label: __("Item"),
 			fieldtype: "Link",
 			options: "Item",
 		},
