@@ -89,6 +89,9 @@ class TestStockReports(IntegrationTestCase):
 		self.assertEqual(len(zero_rows), 1)
 		self.assertEqual(zero_rows[0].item, zero)
 		self.assertEqual(zero_rows[0].description, f"{zero} product description")
+		self.assertEqual(zero_rows[0].opened_uom, SUB_UOM)
+		self.assertEqual(zero_rows[0].conversion_factor, 1.0)
+		self.assertEqual(zero_rows[0].units_per_pack, 25.0)
 		self.assertEqual(zero_rows[0].status, "No Activity")
 
 	def test_opened_pack_status_uses_report_as_of_date(self):
@@ -448,6 +451,7 @@ class TestStockReports(IntegrationTestCase):
 				"source_warehouse": WAREHOUSE,
 				"sealed_item": item,
 				"sealed_batch": sealed_batch,
+				"sealed_uom": PACK_UOM,
 			}
 		)
 		pack.insert(ignore_permissions=True)

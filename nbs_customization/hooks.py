@@ -319,6 +319,7 @@ fixtures = [
 					"Stock Entry-custom_customer",
 					"Stock Entry-custom_analyzer_type",
 					"Stock Entry-custom_analyzer",
+					"Stock Entry-custom_technician",
 					"Stock Entry-custom_trial_section",
 					"Stock Entry-custom_trial_outcome",
 					"Stock Entry-custom_converted_sales_order",

@@ -37,3 +37,4 @@ nbs_customization.patches.v1.remove_daily_income_and_expense_report
 nbs_customization.patches.v1.cleanup_single_item_stock_fields
 
 nbs_customization.patches.v1.backfill_stock_consumption_item_description
+nbs_customization.patches.v1.backfill_stock_consumption_sealed_uom

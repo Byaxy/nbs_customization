@@ -133,11 +133,12 @@ def get_opened_batch_balances(company, from_date=None, to_date=None, warehouse=N
 
 	item_uom = {}
 	for code in item_codes:
-		opened_uom = get_default_opened_uom(code)
+		sealed_uom = get_pack_uom(code)
+		opened_uom = get_default_opened_uom(code, sealed_uom)
 		item_uom[code] = {
 			"opened_uom": opened_uom,
 			"factor": get_conversion_factor(code, opened_uom),
-			"units_per_pack": get_units_per_pack(code, get_pack_uom(code), opened_uom),
+			"units_per_pack": get_units_per_pack(code, sealed_uom, opened_uom),
 		}
 
 	data = []

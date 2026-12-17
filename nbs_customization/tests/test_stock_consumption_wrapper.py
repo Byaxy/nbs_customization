@@ -8,7 +8,13 @@ from frappe.utils import add_days, flt, getdate, today
 from nbs_customization.stock.setup import ensure_stock_consumption_setup
 from nbs_customization.stock.uom import get_conversion_factor
 from nbs_customization.stock.utils import get_opened_packs_warehouse
-from nbs_customization.tests.placement_fixtures import COMPANY, WAREHOUSE, make_customer
+from nbs_customization.tests.placement_fixtures import (
+	COMPANY,
+	WAREHOUSE,
+	make_analyzer,
+	make_customer,
+	make_serial,
+)
 
 PACK_UOM = "Box"
 SUB_UOM = "Nos"
@@ -29,7 +35,7 @@ class TestStockConsumptionWrapper(IntegrationTestCase):
 
 		pack = self._open_pack(item, sealed_batch)
 		self.assertEqual(pack.transaction_type, "Open Pack")
-		self.assertEqual(pack.pack_uom, PACK_UOM)
+		self.assertEqual(pack.sealed_uom, PACK_UOM)
 		self.assertEqual(pack.opened_uom, SUB_UOM)
 		self.assertEqual(pack.opened_warehouse, self.opened_warehouse)
 		self.assertEqual(flt(pack.opened_quantity), 25.0)
@@ -319,6 +325,7 @@ class TestStockConsumptionWrapper(IntegrationTestCase):
 		se.submit()
 
 		pack = self._open_pack(item.name, sealed_batch)
+		self.assertEqual(pack.sealed_uom, PACK_UOM)
 		self.assertEqual(pack.opened_uom, SUB_UOM)
 		self.assertEqual(flt(pack.opened_quantity), 25.0)
 
@@ -475,6 +482,117 @@ class TestStockConsumptionWrapper(IntegrationTestCase):
 		reason = frappe.get_doc("Stock Consumption Reason", "Testing and QC")
 		self.assertFalse(reason.meta.has_field("roles"))
 
+	def test_open_pack_defaults_sealed_uom_to_stock_and_converts_sub_unit(self):
+		item_code = "_TST-WRP15"
+		item = frappe.get_doc(
+			{
+				"doctype": "Item",
+				"item_code": item_code,
+				"item_group": "Products",
+				"is_stock_item": 1,
+				"stock_uom": PACK_UOM,
+				"is_sales_item": 1,
+				"has_batch_no": 1,
+				"has_expiry_date": 1,
+				"custom_in_use_days": 10,
+				"uoms": [
+					{"uom": PACK_UOM, "conversion_factor": 1},
+					{"uom": SUB_UOM, "conversion_factor": 0.04},
+				],
+				"item_defaults": [{"company": COMPANY, "default_warehouse": WAREHOUSE}],
+			}
+		).insert(ignore_permissions=True)
+		sealed_batch = self._make_batch(item.name, "SEALED-WRP15")
+		self._receive_sealed(item.name, sealed_batch, qty=1, rate=250, uom=PACK_UOM)
+
+		bad = frappe.get_doc(
+			{
+				"doctype": "Stock Consumption",
+				"naming_series": "NBSSC-.YYYY./.####",
+				"company": COMPANY,
+				"posting_date": today(),
+				"transaction_type": "Open Pack",
+				"source_warehouse": WAREHOUSE,
+				"sealed_item": item.name,
+				"sealed_batch": sealed_batch,
+				"opened_uom": SUB_UOM,
+				"opened_quantity": 24,
+			}
+		)
+		with self.assertRaises(frappe.ValidationError) as context:
+			bad.insert(ignore_permissions=True)
+		self.assertIn("Opened Quantity must be 25", str(context.exception))
+
+		pack = frappe.get_doc(
+			{
+				"doctype": "Stock Consumption",
+				"naming_series": "NBSSC-.YYYY./.####",
+				"company": COMPANY,
+				"posting_date": today(),
+				"transaction_type": "Open Pack",
+				"source_warehouse": WAREHOUSE,
+				"sealed_item": item.name,
+				"sealed_batch": sealed_batch,
+			}
+		)
+		pack.insert(ignore_permissions=True)
+		pack.submit()
+		self.assertEqual(pack.sealed_uom, PACK_UOM)
+		self.assertEqual(pack.opened_uom, SUB_UOM)
+		self.assertEqual(flt(pack.opened_quantity), 25.0)
+
+		stock_entry = frappe.get_doc("Stock Entry", pack.stock_entry)
+		self.assertEqual(stock_entry.items[0].uom, PACK_UOM)
+		self.assertEqual(stock_entry.items[1].uom, SUB_UOM)
+		self.assertEqual(flt(stock_entry.items[1].qty), 25.0)
+		self.assertEqual(flt(stock_entry.items[1].transfer_qty), 1.0)
+		opened_qty = frappe.db.get_value(
+			"Stock Ledger Entry",
+			{
+				"item_code": item.name,
+				"warehouse": self.opened_warehouse,
+				"is_cancelled": 0,
+			},
+			"actual_qty",
+		)
+		self.assertEqual(flt(opened_qty), 1.0)
+
+	def test_internal_consumption_requires_technician_when_analyzer_set(self):
+		item, pack, _customer = self._setup_opened("_TST-WRP14")
+		employee = self._make_employee("_TST-WRP14-EMP")
+		analyzer = make_analyzer("_TST-WRP14A")
+		serial = make_serial(analyzer["item"].name, WAREHOUSE, "_TST-WRP14-SN")
+		doc = frappe.get_doc(
+			{
+				"doctype": "Stock Consumption",
+				"naming_series": "NBSSC-.YYYY./.####",
+				"company": COMPANY,
+				"posting_date": today(),
+				"transaction_type": "Internal Consumption",
+				"consumption_reason": "Repair and service",
+				"source_warehouse": self.opened_warehouse,
+				"analyzer_type": "Serial No",
+				"analyzer": serial.serial_no,
+				"items": [
+					{
+						"item_code": item,
+						"uom": SUB_UOM,
+						"qty": 1,
+						"batch_no": pack.opened_batch,
+					}
+				],
+			}
+		)
+		with self.assertRaises(frappe.ValidationError) as context:
+			doc.insert(ignore_permissions=True)
+		self.assertIn("Technician", str(context.exception))
+
+		doc.technician = employee
+		doc.insert(ignore_permissions=True)
+		doc.submit()
+		stock_entry = frappe.get_doc("Stock Entry", doc.stock_entry)
+		self.assertEqual(stock_entry.custom_technician, employee)
+
 	# ------------------------------------------------------------------
 	# Helpers
 	# ------------------------------------------------------------------
@@ -550,7 +668,24 @@ class TestStockConsumptionWrapper(IntegrationTestCase):
 		se.submit()
 		return se
 
-	def _open_pack(self, item, sealed_batch):
+	def _make_employee(self, prefix):
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "Employee",
+					"first_name": prefix,
+					"company": COMPANY,
+					"status": "Active",
+					"gender": "Male",
+					"date_of_birth": add_days(today(), -10000),
+					"date_of_joining": today(),
+				}
+			)
+			.insert(ignore_if_duplicate=True)
+			.name
+		)
+
+	def _open_pack(self, item, sealed_batch, sealed_uom=PACK_UOM):
 		pack = frappe.get_doc(
 			{
 				"doctype": "Stock Consumption",
@@ -561,6 +696,7 @@ class TestStockConsumptionWrapper(IntegrationTestCase):
 				"source_warehouse": WAREHOUSE,
 				"sealed_item": item,
 				"sealed_batch": sealed_batch,
+				"sealed_uom": sealed_uom,
 			}
 		)
 		pack.insert(ignore_permissions=True)

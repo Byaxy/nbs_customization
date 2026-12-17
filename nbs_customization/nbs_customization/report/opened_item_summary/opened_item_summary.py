@@ -12,7 +12,11 @@ from nbs_customization.stock.report_utils import (
 	get_opened_batch_balances,
 	validate_filters,
 )
-from nbs_customization.stock.uom import get_item_uom_details
+from nbs_customization.stock.uom import (
+	get_conversion_factor,
+	get_item_uom_details,
+	get_pack_uom,
+)
 
 
 def execute(filters=None):
@@ -128,7 +132,10 @@ def _include_configured_zero_rows(grouped, filters):
 		if item.name in grouped:
 			continue
 		try:
-			uom_details = get_item_uom_details(item.name)
+			pack_uom = get_pack_uom(item.name)
+			uom_details = get_item_uom_details(item.name, sealed_uom=pack_uom)
+			opened_uom = uom_details.get("opened_uom")
+			conversion_factor = get_conversion_factor(item.name, opened_uom) if opened_uom else 1.0
 		except Exception:
 			continue
 		grouped[item.name] = frappe._dict(
@@ -137,8 +144,8 @@ def _include_configured_zero_rows(grouped, filters):
 				"item_name": item.item_name,
 				"description": strip_html(item.description or item.item_name or item.name),
 				"stock_uom": item.stock_uom,
-				"opened_uom": uom_details.get("opened_uom"),
-				"conversion_factor": 1.0,
+				"opened_uom": opened_uom,
+				"conversion_factor": conversion_factor,
 				"units_per_pack": flt(uom_details.get("units_per_pack")),
 				"packs_opened": 0,
 				"units_opened": 0.0,
