@@ -20,13 +20,14 @@
   "customer",
   "analyzer_type",
   "analyzer",
+  "technician",
   "column_break_details",
   "trial_outcome",
   "converted_sales_order",
   "open_pack_section",
   "sealed_item",
   "sealed_batch",
-  "pack_uom",
+  "sealed_uom",
   "column_break_open_pack",
   "opened_uom",
   "opened_quantity",
@@ -133,6 +134,14 @@
    "options": "analyzer_type"
   },
   {
+   "depends_on": "eval:doc.transaction_type == 'Internal Consumption' && doc.analyzer",
+   "fieldname": "technician",
+   "fieldtype": "Link",
+   "label": "Technician",
+   "mandatory_depends_on": "eval:doc.transaction_type == 'Internal Consumption' && doc.analyzer",
+   "options": "Employee"
+  },
+  {
    "fieldname": "column_break_details",
    "fieldtype": "Column Break"
   },
@@ -175,11 +184,10 @@
   },
   {
    "depends_on": "eval:doc.transaction_type == 'Open Pack'",
-   "fieldname": "pack_uom",
+   "fieldname": "sealed_uom",
    "fieldtype": "Link",
-   "label": "Pack UOM",
-   "options": "UOM",
-   "read_only": 1
+   "label": "Sealed UOM",
+   "options": "UOM"
   },
   {
    "fieldname": "column_break_open_pack",
@@ -300,7 +308,7 @@
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-16 18:00:00.000000",
+ "modified": "2026-12-17 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "NBS Customization",
  "name": "Stock Consumption",

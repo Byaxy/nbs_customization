@@ -10,7 +10,9 @@ from nbs_customization.stock.setup import ensure_stock_consumption_setup
 from nbs_customization.tests.placement_fixtures import (
 	COMPANY,
 	WAREHOUSE,
+	make_analyzer,
 	make_customer,
+	make_serial,
 )
 
 
@@ -191,6 +193,39 @@ class TestStockConsumption(IntegrationTestCase):
 		se.save(ignore_permissions=True)
 		se.reload()
 		self.assertEqual(se.custom_trial_outcome, "Converted")
+
+	def test_internal_consumption_stock_entry_requires_technician_with_analyzer(self):
+		item = self._make_item("_TST-SC-TECH")
+		self._receive_stock(item, qty=5, rate=20)
+		analyzer = make_analyzer("_TST-SC-TECHA")
+		serial = make_serial(analyzer["item"].name, WAREHOUSE, "_TST-SC-TECH-SN")
+		employee = frappe.get_doc(
+			{
+				"doctype": "Employee",
+				"first_name": "_TST-SC-TECH-EMP",
+				"company": COMPANY,
+				"status": "Active",
+				"gender": "Male",
+				"date_of_birth": "1990-01-01",
+				"date_of_joining": today(),
+			}
+		).insert(ignore_if_duplicate=True)
+
+		doc = self._draft_consumption(
+			"Internal Consumption",
+			"Repair and service",
+			item,
+			qty=1,
+			custom_analyzer_type="Serial No",
+			custom_analyzer=serial.serial_no,
+		)
+		with self.assertRaises(frappe.ValidationError) as context:
+			doc.insert()
+		self.assertIn("Technician", str(context.exception))
+
+		doc.custom_technician = employee.name
+		doc.insert()
+		self.assertEqual(doc.custom_technician, employee.name)
 
 	def test_asset_repair_material_issue_is_tagged(self):
 		doc = frappe._dict(

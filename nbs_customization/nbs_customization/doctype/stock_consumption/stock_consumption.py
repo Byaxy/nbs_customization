@@ -15,6 +15,7 @@ from nbs_customization.stock.consumption import (
 	get_company_account_row,
 	get_reason_for_entry,
 	validate_company_account,
+	validate_technician_requirement,
 )
 from nbs_customization.stock.uom import (
 	get_batch_available_qty,
@@ -22,7 +23,7 @@ from nbs_customization.stock.uom import (
 	get_default_opened_uom,
 	get_item_uom_details,
 	get_openable_uoms,
-	get_pack_uom,
+	get_sealed_uom,
 	get_units_per_pack,
 	validate_uom_qty_for_stock,
 )
@@ -147,6 +148,7 @@ class StockConsumption(Document):
 			frappe.throw(_("Analyzer Type must be one of: {0}.").format(", ".join(ANALYZER_TYPES)))
 		if bool(self.analyzer_type) != bool(self.analyzer):
 			frappe.throw(_("Set both Analyzer Type and Analyzer, or clear both."))
+		validate_technician_requirement(self.transaction_type, self.analyzer, self.technician)
 
 		if self.transaction_type == "Free Trial Issue":
 			if not self.trial_outcome:
@@ -331,31 +333,64 @@ class StockConsumption(Document):
 			frappe.throw(_("Batch {0} is disabled.").format(frappe.bold(self.sealed_batch)))
 		validate_batch_not_expired(self.sealed_batch, self.sealed_item, self.posting_date)
 
-		self.pack_uom = get_pack_uom(self.sealed_item)
+		self.sealed_uom = self.sealed_uom or get_sealed_uom(self.sealed_item)
+		openable_uoms = get_openable_uoms(self.sealed_item)
+		if self.sealed_uom not in openable_uoms:
+			frappe.throw(
+				_("Sealed UOM {0} is not configured on Item {1}.").format(
+					frappe.bold(self.sealed_uom), frappe.bold(self.sealed_item)
+				)
+			)
 		if not self.opened_uom:
-			self.opened_uom = get_default_opened_uom(self.sealed_item)
-		if self.opened_uom not in get_openable_uoms(self.sealed_item):
+			self.opened_uom = get_default_opened_uom(self.sealed_item, self.sealed_uom)
+		if self.opened_uom not in openable_uoms:
 			frappe.throw(
 				_("Opened UOM {0} is not configured on Item {1}.").format(
 					frappe.bold(self.opened_uom), frappe.bold(self.sealed_item)
 				)
 			)
-		if self.opened_uom == self.pack_uom:
+		if self.opened_uom == self.sealed_uom:
 			frappe.throw(
 				_(
-					"Opened UOM must differ from Pack UOM {0}. Add the sub-unit UOM to "
+					"Opened UOM must differ from Sealed UOM {0}. Add the sub-unit UOM to "
 					"UOM Conversion Details on Item {1}."
-				).format(frappe.bold(self.pack_uom), frappe.bold(self.sealed_item))
+				).format(frappe.bold(self.sealed_uom), frappe.bold(self.sealed_item))
 			)
 
-		get_conversion_factor(self.sealed_item, self.pack_uom)
-		get_conversion_factor(self.sealed_item, self.opened_uom)
+		sealed_factor = get_conversion_factor(self.sealed_item, self.sealed_uom)
+		opened_factor = get_conversion_factor(self.sealed_item, self.opened_uom)
+		if opened_factor >= sealed_factor:
+			frappe.throw(
+				_(
+					"Opened UOM {0} must be a sub-unit of Sealed UOM {1} in "
+					"UOM Conversion Details on Item {2}."
+				).format(
+					frappe.bold(self.opened_uom),
+					frappe.bold(self.sealed_uom),
+					frappe.bold(self.sealed_item),
+				)
+			)
+		expected_qty = get_units_per_pack(self.sealed_item, self.sealed_uom, self.opened_uom)
 		if not flt(self.opened_quantity):
-			self.opened_quantity = get_units_per_pack(self.sealed_item, self.pack_uom, self.opened_uom)
+			self.opened_quantity = expected_qty
+		elif abs(flt(self.opened_quantity) - expected_qty) > 1e-6:
+			frappe.throw(
+				_(
+					"Opened Quantity must be {0}. One {1} converts to {2} {3} from "
+					"UOM Conversion Details on Item {4}."
+				).format(
+					flt(expected_qty, 6),
+					self.sealed_uom,
+					flt(expected_qty, 6),
+					self.opened_uom,
+					frappe.bold(self.sealed_item),
+				)
+			)
+		self.opened_quantity = expected_qty
 		if flt(self.opened_quantity) <= 0:
 			frappe.throw(_("Opened Quantity must be greater than zero."))
 
-		validate_uom_qty_for_stock(self.sealed_item, self.pack_uom, 1)
+		validate_uom_qty_for_stock(self.sealed_item, self.sealed_uom, 1)
 		validate_uom_qty_for_stock(self.sealed_item, self.opened_uom, self.opened_quantity)
 
 		opened_warehouse = get_opened_packs_warehouse(self.company)
@@ -365,7 +400,7 @@ class StockConsumption(Document):
 			)
 		self.opened_warehouse = opened_warehouse
 
-		source_stock_qty = get_conversion_factor(self.sealed_item, self.pack_uom)
+		source_stock_qty = get_conversion_factor(self.sealed_item, self.sealed_uom)
 		available = get_batch_available_qty(self.sealed_item, self.sealed_batch, self.source_warehouse)
 		if available + 1e-6 < source_stock_qty:
 			frappe.throw(
@@ -397,11 +432,11 @@ class StockConsumption(Document):
 				{
 					"item_code": self.sealed_item,
 					"qty": 1,
-					"uom": self.pack_uom,
+					"uom": self.sealed_uom,
 					"s_warehouse": self.source_warehouse,
 					"batch_no": self.sealed_batch,
 					"use_serial_batch_fields": 1,
-					"conversion_factor": get_conversion_factor(self.sealed_item, self.pack_uom),
+					"conversion_factor": get_conversion_factor(self.sealed_item, self.sealed_uom),
 				},
 				{
 					"item_code": self.sealed_item,
@@ -418,6 +453,7 @@ class StockConsumption(Document):
 					"custom_customer": self.customer,
 					"custom_analyzer_type": self.analyzer_type,
 					"custom_analyzer": self.analyzer,
+					"custom_technician": self.technician,
 					"custom_trial_outcome": self.trial_outcome,
 					"custom_converted_sales_order": self.converted_sales_order,
 				}
@@ -510,11 +546,11 @@ def _require_stock_form_access(warehouse=None, item_code=None):
 
 
 @frappe.whitelist()
-def get_item_uom_details_for_form(item_code, opened_uom=None):
+def get_item_uom_details_for_form(item_code, opened_uom=None, sealed_uom=None):
 	if not isinstance(item_code, str) or not item_code:
 		return {}
 	_require_stock_form_access(item_code=item_code)
-	return get_item_uom_details(item_code, opened_uom)
+	return get_item_uom_details(item_code, opened_uom, sealed_uom)
 
 
 @frappe.whitelist()

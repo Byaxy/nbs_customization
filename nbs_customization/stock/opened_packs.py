@@ -8,7 +8,8 @@ from frappe.utils import add_days, cint, flt, getdate, today
 from nbs_customization.stock.uom import (
 	get_conversion_factor,
 	get_default_opened_uom,
-	get_pack_uom,
+	get_openable_uoms,
+	get_sealed_uom,
 )
 from nbs_customization.stock.utils import (
 	get_opened_packs_warehouse,
@@ -53,12 +54,12 @@ def _prefill_output_qty(doc):
 	source_row, output_row = sources[0], outputs[0]
 	if not output_row.item_code:
 		return
+	source_uom = source_row.uom or get_sealed_uom(source_row.item_code)
 	if not output_row.uom:
-		output_row.uom = get_default_opened_uom(output_row.item_code)
+		output_row.uom = get_default_opened_uom(output_row.item_code, source_uom)
 	if flt(output_row.qty):
 		return
 
-	source_uom = source_row.uom or get_pack_uom(source_row.item_code)
 	source_factor = get_conversion_factor(source_row.item_code, source_uom)
 	output_factor = get_conversion_factor(output_row.item_code, output_row.uom)
 	if output_factor:
@@ -105,10 +106,15 @@ def _validate_rows(doc, source_row, output_row):
 	if flt(output_row.qty) <= 0:
 		frappe.throw(_("Opened quantity must be greater than zero."))
 
-	pack_uom = get_pack_uom(source_row.item_code)
-	source_uom = source_row.uom or pack_uom
-	if source_uom != pack_uom:
-		frappe.throw(_("Open Pack source UOM must be the Item's Pack UOM {0}.").format(frappe.bold(pack_uom)))
+	openable_uoms = get_openable_uoms(source_row.item_code)
+	source_uom = source_row.uom or get_sealed_uom(source_row.item_code)
+	source_row.uom = source_uom
+	if source_uom not in openable_uoms:
+		frappe.throw(
+			_("Sealed UOM {0} is not configured on Item {1}.").format(
+				frappe.bold(source_uom), frappe.bold(source_row.item_code)
+			)
+		)
 	if flt(source_row.qty) != 1:
 		frappe.throw(_("Open Pack must open exactly one sealed pack."))
 
@@ -128,8 +134,14 @@ def _validate_rows(doc, source_row, output_row):
 	if output_row.get("serial_and_batch_bundle") or output_row.get("batch_no"):
 		frappe.throw(_("Leave the opened row batch empty. The system creates it on submit."))
 
-	output_uom = output_row.uom or get_default_opened_uom(output_row.item_code)
+	output_uom = output_row.uom or get_default_opened_uom(source_row.item_code, source_uom)
 	output_row.uom = output_uom
+	if output_uom not in openable_uoms:
+		frappe.throw(
+			_("Opened UOM {0} is not configured on Item {1}.").format(
+				frappe.bold(output_uom), frappe.bold(source_row.item_code)
+			)
+		)
 	if source_uom == output_uom:
 		frappe.throw(
 			_(
@@ -137,8 +149,33 @@ def _validate_rows(doc, source_row, output_row):
 				"on Item {0} and select it on the output row."
 			).format(frappe.bold(source_row.item_code))
 		)
-	get_conversion_factor(source_row.item_code, source_uom)
-	get_conversion_factor(source_row.item_code, output_uom)
+	source_factor = get_conversion_factor(source_row.item_code, source_uom)
+	output_factor = get_conversion_factor(source_row.item_code, output_uom)
+	if output_factor >= source_factor:
+		frappe.throw(
+			_(
+				"Opened UOM {0} must be a sub-unit of Sealed UOM {1} in UOM Conversion Details on Item {2}."
+			).format(
+				frappe.bold(output_uom),
+				frappe.bold(source_uom),
+				frappe.bold(source_row.item_code),
+			)
+		)
+	expected_qty = flt(source_row.qty) * source_factor / output_factor
+	if abs(flt(output_row.qty) - expected_qty) > 1e-6:
+		frappe.throw(
+			_(
+				"Opened Quantity must be {0} {1}. One {2} converts to {0} {1} from "
+				"UOM Conversion Details on Item {3}."
+			).format(
+				flt(expected_qty, 6),
+				output_uom,
+				source_uom,
+				frappe.bold(source_row.item_code),
+			)
+		)
+	source_row.conversion_factor = source_factor
+	output_row.conversion_factor = output_factor
 
 	opened_warehouse = get_opened_packs_warehouse(doc.company)
 	if not opened_warehouse:

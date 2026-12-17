@@ -448,6 +448,7 @@ class TestStockReports(IntegrationTestCase):
 				"source_warehouse": WAREHOUSE,
 				"sealed_item": item,
 				"sealed_batch": sealed_batch,
+				"sealed_uom": PACK_UOM,
 			}
 		)
 		pack.insert(ignore_permissions=True)

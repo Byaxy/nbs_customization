@@ -19,4 +19,5 @@ function configure_linked_stock_consumption(frm) {
 	}
 	frm.set_df_property("custom_trial_outcome", "read_only", 1);
 	frm.set_df_property("custom_converted_sales_order", "read_only", 1);
+	frm.set_df_property("custom_technician", "read_only", 1);
 }

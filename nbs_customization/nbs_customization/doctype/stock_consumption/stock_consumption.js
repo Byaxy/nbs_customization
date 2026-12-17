@@ -6,6 +6,7 @@ frappe.ui.form.on("Stock Consumption", {
 		set_warehouse_queries(frm);
 		set_item_queries(frm);
 		set_batch_queries(frm);
+		set_uom_queries(frm);
 		set_converted_sales_order_query(frm);
 	},
 
@@ -75,8 +76,9 @@ frappe.ui.form.on("Stock Consumption", {
 
 	sealed_item(frm) {
 		if (!frm.doc.sealed_item) {
+			frm._item_uoms = [];
 			frm.set_value({
-				pack_uom: "",
+				sealed_uom: "",
 				opened_uom: "",
 				opened_quantity: 0,
 				opened_warehouse: "",
@@ -89,7 +91,8 @@ frappe.ui.form.on("Stock Consumption", {
 			args: { item_code: frm.doc.sealed_item },
 			callback(r) {
 				const data = r.message || {};
-				frm.set_value("pack_uom", data.pack_uom || "");
+				frm._item_uoms = data.uoms || [];
+				frm.set_value("sealed_uom", data.sealed_uom || "");
 				frm.set_value("opened_uom", data.opened_uom || "");
 				frm.set_value("opened_quantity", data.units_per_pack || 0);
 				set_opened_warehouse(frm);
@@ -98,18 +101,12 @@ frappe.ui.form.on("Stock Consumption", {
 		});
 	},
 
+	sealed_uom(frm) {
+		refresh_uom_conversion(frm);
+	},
+
 	opened_uom(frm) {
-		if (!frm.doc.sealed_item || !frm.doc.opened_uom) return;
-		frappe.call({
-			method: "nbs_customization.nbs_customization.doctype.stock_consumption.stock_consumption.get_item_uom_details_for_form",
-			args: { item_code: frm.doc.sealed_item, opened_uom: frm.doc.opened_uom },
-			callback(r) {
-				const data = r.message || {};
-				if (data.units_per_pack) {
-					frm.set_value("opened_quantity", data.units_per_pack);
-				}
-			},
-		});
+		refresh_uom_conversion(frm);
 	},
 });
 
@@ -168,6 +165,35 @@ function set_item_queries(frm) {
 	frm.set_query("sealed_item", item_query);
 }
 
+function set_uom_queries(frm) {
+	const uom_query = () => {
+		if (!frm.doc.sealed_item) {
+			return { filters: { name: ["=", ""] } };
+		}
+		return { filters: { name: ["in", frm._item_uoms || []] } };
+	};
+	frm.set_query("sealed_uom", uom_query);
+	frm.set_query("opened_uom", uom_query);
+}
+
+function refresh_uom_conversion(frm) {
+	if (!frm.doc.sealed_item || !frm.doc.sealed_uom || !frm.doc.opened_uom) return;
+	frappe.call({
+		method: "nbs_customization.nbs_customization.doctype.stock_consumption.stock_consumption.get_item_uom_details_for_form",
+		args: {
+			item_code: frm.doc.sealed_item,
+			sealed_uom: frm.doc.sealed_uom,
+			opened_uom: frm.doc.opened_uom,
+		},
+		callback(r) {
+			const data = r.message || {};
+			if (data.units_per_pack) {
+				frm.set_value("opened_quantity", data.units_per_pack);
+			}
+		},
+	});
+}
+
 function disallow_amend(frm) {
 	if (frm.doc.docstatus !== 2) return;
 	if (frm.perm && frm.perm[0]) frm.perm[0].amend = 0;
@@ -193,7 +219,7 @@ function update_transaction_type_visibility(frm) {
 		"open_pack_section",
 		"sealed_item",
 		"sealed_batch",
-		"pack_uom",
+		"sealed_uom",
 		"column_break_open_pack",
 		"opened_uom",
 		"opened_quantity",

@@ -101,6 +101,17 @@ def _validate_context(doc, reason):
 	if bool(analyzer_type) != bool(analyzer):
 		frappe.throw(_("Set both Analyzer Type and Analyzer, or clear both."))
 
+	validate_technician_requirement(doc.get("stock_entry_type"), analyzer, doc.get("custom_technician"))
+
+
+def validate_technician_requirement(stock_entry_type, analyzer, technician):
+	if stock_entry_type != "Internal Consumption" or not analyzer:
+		return
+	if not technician:
+		frappe.throw(_("Technician is required when Internal Consumption has an Analyzer set."))
+	if not frappe.db.exists("Employee", technician):
+		frappe.throw(_("Technician {0} does not exist.").format(frappe.bold(technician)))
+
 
 def _validate_accounts(doc, reason):
 	row = get_company_account_row(doc, reason)

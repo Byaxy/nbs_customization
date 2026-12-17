@@ -208,7 +208,7 @@ class TestOpenedPacks(IntegrationTestCase):
 
 		for source_qty, source_uom, expected in (
 			(2, PACK_UOM, "exactly one sealed pack"),
-			(1, SUB_UOM, "Pack UOM"),
+			(1, SUB_UOM, "sub-unit"),
 		):
 			se = frappe.get_doc(
 				{
