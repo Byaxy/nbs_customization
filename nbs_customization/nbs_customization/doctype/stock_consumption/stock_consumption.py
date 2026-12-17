@@ -554,6 +554,14 @@ def get_item_uom_details_for_form(item_code, opened_uom=None, sealed_uom=None):
 
 
 @frappe.whitelist()
+def get_item_uom_choices(item_code):
+	if not isinstance(item_code, str) or not item_code:
+		return []
+	_require_stock_form_access(item_code=item_code)
+	return get_openable_uoms(item_code)
+
+
+@frappe.whitelist()
 def get_consumption_defaults(item_code, warehouse):
 	if not isinstance(item_code, str) or not isinstance(warehouse, str):
 		return {}

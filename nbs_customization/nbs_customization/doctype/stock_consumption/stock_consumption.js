@@ -20,6 +20,7 @@ frappe.ui.form.on("Stock Consumption", {
 		set_converted_sales_order_query(frm);
 		update_transaction_type_visibility(frm);
 		disallow_amend(frm);
+		load_item_uom_choices(frm);
 
 		if (frm.doc.stock_entry) {
 			frm.add_custom_button(
@@ -163,6 +164,20 @@ function set_item_queries(frm) {
 	};
 	frm.set_query("item_code", "items", item_query);
 	frm.set_query("sealed_item", item_query);
+}
+
+function load_item_uom_choices(frm) {
+	if (!frm.doc.sealed_item) {
+		frm._item_uoms = [];
+		return;
+	}
+	frappe.call({
+		method: "nbs_customization.nbs_customization.doctype.stock_consumption.stock_consumption.get_item_uom_choices",
+		args: { item_code: frm.doc.sealed_item },
+		callback(r) {
+			frm._item_uoms = r.message || [];
+		},
+	});
 }
 
 function set_uom_queries(frm) {
