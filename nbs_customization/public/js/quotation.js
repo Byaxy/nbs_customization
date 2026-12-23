@@ -57,15 +57,20 @@ function set_bid_template_queries(frm) {
 }
 
 function apply_description_template(frm, cdt, cdn) {
-	const row = locals[cdt][cdn];
+	const row = locals[cdt] && locals[cdt][cdn];
 	if (!row || !row.custom_description_template) return;
 
+	const requested_template = row.custom_description_template;
+	const requested_item = row.item_code;
+
 	frappe.db
-		.get_value("Item Description Template", row.custom_description_template, [
-			"description",
-			"image",
-		])
+		.get_value("Item Description Template", requested_template, ["description", "image"])
 		.then((r) => {
+			const current_row = locals[cdt] && locals[cdt][cdn];
+			if (!current_row) return;
+			if (current_row.custom_description_template !== requested_template) return;
+			if (current_row.item_code !== requested_item) return;
+
 			const template = r.message;
 			if (!template) return;
 
@@ -79,22 +84,24 @@ function apply_description_template(frm, cdt, cdn) {
 function apply_note_template(frm) {
 	if (!frm.doc.custom_nb_template) return;
 
-	frappe.db
-		.get_value("Quotation Note Template", frm.doc.custom_nb_template, "content")
-		.then((r) => {
-			const content = (r.message && r.message.content) || "";
-			const current = frm.doc.custom_nb || "";
+	const requested_template = frm.doc.custom_nb_template;
 
-			if (hasText(current) && normalizeHtml(current) !== normalizeHtml(content)) {
-				frappe.confirm(
-					__("Replace the current NB text with the selected template content?"),
-					() => frm.set_value("custom_nb", content)
-				);
-				return;
-			}
+	frappe.db.get_value("Quotation Note Template", requested_template, "content").then((r) => {
+		if (frm.doc.custom_nb_template !== requested_template) return;
 
-			frm.set_value("custom_nb", content);
-		});
+		const content = (r.message && r.message.content) || "";
+		const current = frm.doc.custom_nb || "";
+
+		if (hasText(current) && normalizeRichHtml(current) !== normalizeRichHtml(content)) {
+			frappe.confirm(
+				__("Replace the current NB text with the selected template content?"),
+				() => frm.set_value("custom_nb", content)
+			);
+			return;
+		}
+
+		frm.set_value("custom_nb", content);
+	});
 }
 
 function add_save_row_as_template_button(frm) {
@@ -164,4 +171,8 @@ function normalizeHtml(html) {
 	return strip_html(html || "")
 		.replace(/&nbsp;/g, " ")
 		.trim();
+}
+
+function normalizeRichHtml(html) {
+	return (html || "").replace(/&nbsp;/g, " ").trim();
 }

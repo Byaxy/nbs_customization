@@ -20,7 +20,7 @@ def apply_naming_series(doc):
 		doc.naming_series = expected_series
 		return
 
-	prefix = (doc.naming_series or "").split("-", 1)[0]
+	prefix = (doc.naming_series or "").rsplit("-", 1)[0]
 	if prefix != f"{abbr}IDT":
 		frappe.throw(
 			_("Series prefix {0} does not match company abbreviation {1}.").format(
@@ -29,20 +29,12 @@ def apply_naming_series(doc):
 		)
 
 
-def validate_quotation_bid(doc):
-	has_bid_data = _has_text(doc.custom_nb) or doc.custom_nb_template
+def validate_quotation_bid(doc, method=None):
 	for row in doc.items:
 		if row.custom_description_template:
 			_validate_description_template(row)
-		has_bid_data = has_bid_data or any(
-			(
-				row.custom_description_template,
-				_has_text(row.custom_bid_description),
-				row.custom_bid_image,
-			)
-		)
 
-	if has_bid_data and not doc.custom_company_contact:
+	if _has_bid_data(doc) and not doc.custom_company_contact:
 		frappe.throw(
 			_("Set Company Contact Person before saving a bid quotation."),
 			frappe.MandatoryError,
@@ -50,7 +42,10 @@ def validate_quotation_bid(doc):
 		)
 
 
-def snapshot_bid_images(doc):
+def snapshot_bid_images(doc, method=None):
+	if not _has_bid_data(doc):
+		return
+
 	for row in doc.items:
 		if row.custom_bid_image:
 			continue
@@ -94,7 +89,14 @@ def create_item_description_template(title, item_code, company, description, ima
 	return doc.name
 
 
+def refresh_description_template_naming_series(doc=None, method=None):
+	setup_description_template_naming_series()
+
+
 def setup_description_template_naming_series():
+	if not frappe.db.exists("DocType", "Item Description Template"):
+		return
+
 	companies = frappe.get_all("Company", fields=["name", "abbr"], order_by="name")
 	if not companies:
 		return
@@ -113,6 +115,16 @@ def setup_description_template_naming_series():
 
 	frappe.clear_cache(doctype="Item Description Template")
 	frappe.clear_cache(doctype="Quotation Item")
+
+
+def _has_bid_data(doc):
+	if _has_text(doc.custom_nb) or doc.custom_nb_template:
+		return True
+
+	return any(
+		row.custom_description_template or _has_text(row.custom_bid_description) or row.custom_bid_image
+		for row in doc.items
+	)
 
 
 def _default_template_series():

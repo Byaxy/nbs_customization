@@ -435,6 +435,11 @@ doc_events = {
 		"on_update": "nbs_customization.utils.placement.analyzer_menu.clear_analyzer_menu_cache",
 		"on_trash": "nbs_customization.utils.placement.analyzer_menu.clear_analyzer_menu_cache",
 	},
+	"Company": {
+		"after_insert": "nbs_customization.bid_quotation.refresh_description_template_naming_series",
+		"on_update": "nbs_customization.bid_quotation.refresh_description_template_naming_series",
+		"after_delete": "nbs_customization.bid_quotation.refresh_description_template_naming_series",
+	},
 	"Quotation": {
 		"before_validate": "nbs_customization.controllers.validations.sales.validate_unique_items",
 		"validate": "nbs_customization.bid_quotation.validate_quotation_bid",

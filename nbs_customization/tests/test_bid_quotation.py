@@ -1,8 +1,12 @@
+from types import SimpleNamespace
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import today
 
 from nbs_customization.bid_quotation import (
+	apply_naming_series,
 	create_item_description_template,
 	snapshot_bid_images,
 )
@@ -141,9 +145,26 @@ class TestBidQuotation(IntegrationTestCase):
 
 	def test_submit_snapshot_uses_row_or_item_image(self):
 		quotation = _make_quotation(self.item_code, custom_company_contact="Administrator")
+		quotation.items[0].custom_bid_description = "<p>Bid wording</p>"
 		quotation.items[0].image = "/files/row-image.png"
 		snapshot_bid_images(quotation)
 		self.assertEqual(quotation.items[0].custom_bid_image, "/files/row-image.png")
+
+	def test_snapshot_skips_ordinary_quotation(self):
+		quotation = _make_quotation(self.item_code, custom_company_contact="Administrator")
+		quotation.items[0].image = "/files/row-image.png"
+		snapshot_bid_images(quotation)
+		self.assertFalse(quotation.items[0].custom_bid_image)
+
+	def test_hyphenated_company_prefix_is_accepted(self):
+		doc = SimpleNamespace(
+			company="A-B Company",
+			naming_series="A-BIDT-.#####",
+			is_new=lambda: False,
+		)
+		with patch("nbs_customization.bid_quotation.frappe.db.get_value", return_value="A-B"):
+			apply_naming_series(doc)
+		self.assertEqual(doc.naming_series, "A-BIDT-.#####")
 
 	def test_blank_company_note_is_available_to_company_filter(self):
 		note = frappe.get_doc(
