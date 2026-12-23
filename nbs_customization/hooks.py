@@ -302,6 +302,15 @@ fixtures = [
 					"Company-custom_address_line_1",
 					"Company-custom_address_line_2",
 					"Quotation-custom_request_for_quotation_number",
+					"Quotation-custom_nb_template",
+					"Quotation-custom_nb",
+					"Quotation-custom_company_contact",
+					"Quotation Item-custom_description_template",
+					"Quotation Item-custom_bid_description",
+					"Quotation Item-custom_bid_image",
+					"Sales Order Item-custom_bid_description",
+					"Delivery Note Item-custom_bid_description",
+					"Sales Invoice Item-custom_bid_description",
 					"Delivery Note-custom_waybill_type",
 					"Delivery Note-custom_officer_details",
 					"Delivery Note-custom_loan_waybill_section",
@@ -385,6 +394,7 @@ fixtures = [
 
 
 doctype_js = {
+	"Quotation": "public/js/quotation.js",
 	"Sales Order": "public/js/sales_order.js",
 	"Delivery Note": "public/js/delivery_note.js",
 	"Landed Cost Voucher": "public/js/landed_cost_voucher.js",
@@ -425,8 +435,15 @@ doc_events = {
 		"on_update": "nbs_customization.utils.placement.analyzer_menu.clear_analyzer_menu_cache",
 		"on_trash": "nbs_customization.utils.placement.analyzer_menu.clear_analyzer_menu_cache",
 	},
+	"Company": {
+		"after_insert": "nbs_customization.bid_quotation.refresh_description_template_naming_series",
+		"on_update": "nbs_customization.bid_quotation.refresh_description_template_naming_series",
+		"after_delete": "nbs_customization.bid_quotation.refresh_description_template_naming_series",
+	},
 	"Quotation": {
 		"before_validate": "nbs_customization.controllers.validations.sales.validate_unique_items",
+		"validate": "nbs_customization.bid_quotation.validate_quotation_bid",
+		"before_submit": "nbs_customization.bid_quotation.snapshot_bid_images",
 		"before_test_insert": "nbs_customization.controllers.validations.sales.prepare_quotation_test_record",
 	},
 	"Sales Order": {
