@@ -25,7 +25,7 @@ pdf_signature, pdf_bank_details -%}
 		by default → S/N / PID / Product Description / Qnty / Unit Price / Sub-Total
 		repeats on every page break automatically. No extra work needed here.
 		#}
-			{{ pdf_items_table(doc) }}
+			{{ pdf_items_table(doc, true) }}
 
 			{# 4. Sub-Total / Total Discount / Total Tax / Grand Total #}
 			{{ pdf_totals(doc) }}

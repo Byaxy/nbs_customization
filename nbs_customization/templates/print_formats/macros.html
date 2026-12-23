@@ -291,7 +291,7 @@ pdf_invoice_title(doc) %}
 		</td>
 	</tr>
 </table>
-{% endmacro %} {% macro pdf_items_table(doc) %} {# FIX 3: print-color-adjust on the table header
+{% endmacro %} {% macro pdf_items_table(doc, use_bid_description=False) %} {# FIX 3: print-color-adjust on the table header
 row. #}
 <table
 	style="
@@ -335,7 +335,13 @@ row. #}
 		>
 			<td style="text-align: center; vertical-align: top">{{ '%02d' % loop.index }}</td>
 			<td style="vertical-align: top; word-break: break-all">{{ item.item_code }}</td>
-			<td style="vertical-align: top">{{ item.description }}</td>
+			<td style="vertical-align: top">
+				{% if use_bid_description and (item.custom_bid_description or "") | striptags | trim %}
+					{{ item.custom_bid_description }}
+				{% else %}
+					{{ item.description }}
+				{% endif %}
+			</td>
 			<td style="text-align: center; vertical-align: top">
 				{{ item.qty | int }} {{ item.uom }}
 			</td>

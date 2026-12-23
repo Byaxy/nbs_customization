@@ -268,7 +268,13 @@ watermark_src %}
 			>
 				<td style="text-align: center; vertical-align: top">{{ '%02d' % loop.index }}</td>
 				<td style="vertical-align: top; word-break: break-all">{{ item.item_code }}</td>
-				<td style="vertical-align: top">{{ item.description }}</td>
+				<td style="vertical-align: top">
+					{% if (item.custom_bid_description or "") | striptags | trim %}
+						{{ item.custom_bid_description }}
+					{% else %}
+						{{ item.description }}
+					{% endif %}
+				</td>
 				<td style="text-align: center; vertical-align: top">
 					{{ item.batch_no or item.serial_no or "-" }}
 				</td>

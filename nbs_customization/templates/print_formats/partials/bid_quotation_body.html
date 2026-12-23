@@ -1,0 +1,191 @@
+{%- from "nbs_customization/templates/print_formats/macros.html" import pdf_signature -%}
+
+{% if not doc.custom_company_contact %}
+	{{ frappe.throw("Set Company Contact Person before printing Bid Quotation.") }}
+{% endif %}
+
+{%- set company_doc = frappe.get_doc("Company", doc.company) -%}
+{%- set customer_address = frappe.get_doc("Address", doc.customer_address) if doc.customer_address and frappe.db.exists("Address", doc.customer_address) else None -%}
+{%- set customer_contact = frappe.get_doc("Contact", doc.contact_person) if doc.contact_person and frappe.db.exists("Contact", doc.contact_person) else None -%}
+{%- set company_contact = frappe.get_doc("User", doc.custom_company_contact) if frappe.db.exists("User", doc.custom_company_contact) else None -%}
+
+<div class="nbs-body bid-quotation">
+	<div class="bid-title" style="display: block; width: 100%; text-align: center;">QUOTATION</div>
+
+	<table class="bid-details" border="0" cellspacing="0" cellpadding="0">
+		<tr>
+			<td class="bid-col-quotation">
+				<div class="bid-details-title">Quotation Details</div>
+				<div class="bid-details-content">
+					<div class="bid-detail-row">
+						<span class="bid-detail-label">Request For Quotation #:</span>
+						<span>{{ doc.custom_request_for_quotation_number or "N/A" }}</span>
+					</div>
+					<div class="bid-detail-row">
+						<span class="bid-detail-label">Pro-Forma Invoice #:</span>
+						<span>{{ doc.name }}</span>
+					</div>
+					<div class="bid-detail-row">
+						<span class="bid-detail-label">Quotation Date:</span>
+						<span>{{ frappe.utils.format_date(doc.transaction_date, "dd-MM-yyyy") }}</span>
+					</div>
+				</div>
+			</td>
+			<td class="bid-details-gap"></td>
+			<td class="bid-col-customer">
+				<div class="bid-details-title">Customer Details</div>
+				<div class="bid-details-content">
+					<div class="bid-detail-name">{{ doc.customer_name or doc.party_name or "" }}</div>
+					{% if customer_address %}
+						<div class="bid-detail-line">{{ customer_address.address_line1 or "" }}</div>
+						{% if customer_address.address_line2 %}
+							<div class="bid-detail-line">{{ customer_address.address_line2 }}</div>
+						{% endif %}
+						<div class="bid-detail-line">
+							{{ customer_address.city or "" }}{% if customer_address.country %} - {{ customer_address.country }}{% endif %}
+						</div>
+					{% endif %}
+				</div>
+			</td>
+			<td class="bid-details-gap"></td>
+			<td class="bid-col-customer-contact">
+				<div class="bid-details-title">Customer Contact Person</div>
+				<div class="bid-details-content">
+					{% if customer_contact %}
+						<div class="bid-detail-name">
+							{{ customer_contact.full_name or customer_contact.first_name or customer_contact.name }}
+						</div>
+						{% if customer_contact.designation %}
+							<div class="bid-detail-line">{{ customer_contact.designation }}</div>
+						{% endif %}
+						{% set customer_phone = customer_contact.phone or customer_contact.mobile_no %}
+						{% if customer_phone %}
+							<div class="bid-detail-line">{{ customer_phone }}</div>
+						{% endif %}
+						{% if customer_contact.email_id %}
+							<div class="bid-detail-line">{{ customer_contact.email_id }}</div>
+						{% endif %}
+					{% elif doc.contact_display %}
+						<div class="bid-detail-line">{{ doc.contact_display }}</div>
+						{% if doc.contact_mobile %}
+							<div class="bid-detail-line">{{ doc.contact_mobile }}</div>
+						{% endif %}
+					{% endif %}
+				</div>
+			</td>
+			<td class="bid-details-gap"></td>
+			<td class="bid-col-company-contact">
+				<div class="bid-details-title">Company Contact Person</div>
+				<div class="bid-details-content">
+					{% if company_contact %}
+						<div class="bid-detail-name">{{ company_contact.full_name or company_contact.name }}</div>
+						{% set company_phone = company_contact.phone or company_contact.mobile_no %}
+						{% if company_phone %}
+							<div class="bid-detail-line">{{ company_phone }}</div>
+						{% endif %}
+						{% if company_contact.email %}
+							<div class="bid-detail-line">{{ company_contact.email }}</div>
+						{% endif %}
+					{% endif %}
+				</div>
+			</td>
+		</tr>
+	</table>
+
+	<table class="bid-items">
+		<thead>
+			<tr>
+				<th style="width: 5%; text-align: center">S/N</th>
+				<th style="width: 41%">Model/Name/Description</th>
+				<th style="width: 26%; text-align: center">Product Image</th>
+				<th style="width: 10%; text-align: center">Qty</th>
+				<th style="width: 9%; text-align: right">Unit Price</th>
+				<th style="width: 9%; text-align: right">Total</th>
+			</tr>
+		</thead>
+		<tbody>
+			{% for row in doc.items %}
+				{% set description = row.custom_bid_description if (row.custom_bid_description or "") | striptags | trim else row.description %}
+				{% set image = row.custom_bid_image or row.image or frappe.db.get_value("Item", row.item_code, "image") %}
+				<tr style="background-color: {{ '#D5DCE4' if loop.index is even else 'transparent' }}; -webkit-print-color-adjust: exact; print-color-adjust: exact;">
+					<td style="text-align: center; vertical-align: middle">{{ "%02d" % loop.index }}</td>
+					<td style="text-align: center; vertical-align: middle">
+						<div class="bid-rich">{{ description }}</div>
+						<div class="bid-brochure">For details check the attached brochures</div>
+					</td>
+					<td style="text-align: center; vertical-align: middle">
+						{% if image %}
+							<div class="bid-image-box">
+								<img src="{{ frappe.utils.get_url(image) }}" alt="">
+							</div>
+						{% endif %}
+					</td>
+					<td style="text-align: center; vertical-align: middle">
+						{{ row.get_formatted("qty", doc) }} {{ row.uom or "" }}
+					</td>
+					<td style="text-align: center; vertical-align: middle">
+						{{ row.get_formatted("rate", doc) }}
+					</td>
+					<td style="text-align: center; vertical-align: middle">
+						{{ row.get_formatted("amount", doc) }}
+					</td>
+				</tr>
+			{% endfor %}
+		</tbody>
+	</table>
+
+	<table class="bid-totals">
+		<tr>
+			<td>Sub-Total ({{ doc.currency }}):</td>
+			<td>{{ doc.get_formatted("total", doc) }}</td>
+		</tr>
+		<tr>
+			<td>Total Discount:</td>
+			<td>{{ doc.get_formatted("discount_amount", doc) }}</td>
+		</tr>
+		{% for tax in doc.taxes %}
+			{% if tax.tax_amount %}
+				<tr>
+					<td>{{ tax.description or tax.account_head }}</td>
+					<td>{{ tax.get_formatted("tax_amount", doc) }}</td>
+				</tr>
+			{% endif %}
+		{% endfor %}
+		<tr class="bid-grand-total">
+			<td>Grand Total ({{ doc.currency }}):</td>
+			<td>{{ doc.get_formatted("grand_total", doc) }}</td>
+		</tr>
+	</table>
+
+	{% set show_nb = (doc.custom_nb or "") | striptags | trim %}
+	{% set show_terms = (doc.terms or "") | striptags | trim %}
+	<div class="bid-bottom-section">
+		{% if show_nb or show_terms %}
+			<table class="bid-nb-terms">
+				<tr>
+					<td class="bid-nb-column">
+						{% if show_nb %}
+							<div class="bid-block-title">NB:</div>
+							<div class="bid-rich bid-rich-block">{{ doc.custom_nb }}</div>
+						{% endif %}
+					</td>
+					<td class="bid-column-gap"></td>
+					<td class="bid-terms-column">
+						{% if show_terms %}
+							<div class="bid-block-title">Terms &amp; Conditions</div>
+							<div class="bid-rich bid-rich-block">{{ doc.terms }}</div>
+						{% endif %}
+					</td>
+				</tr>
+			</table>
+		{% endif %}
+
+		<div class="bid-signature">
+			<table>
+				<tr>
+					{{ pdf_signature("Sales Manager") }}
+				</tr>
+			</table>
+		</div>
+	</div>
+</div>
